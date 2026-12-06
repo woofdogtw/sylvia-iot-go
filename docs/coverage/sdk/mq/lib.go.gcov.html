@@ -37,7 +37,7 @@
           </tr>
           <tr>
             <td class="headerItem">Test Date:</td>
-            <td class="headerValue">2026-12-06 03:25:18</td>
+            <td class="headerValue">2026-12-06 08:12:13</td>
             <td></td>
             <td class="headerItem">Functions:</td>
             <td class="headerCovTableEntryHi">-</td>
@@ -487,9 +487,9 @@
 <span id="L425"><span class="lineNum">     425</span> <span class="tlaGNC">         594 :         defer c.notifyMutex.Unlock()</span></span>
 <span id="L426"><span class="lineNum">     426</span> <span class="tlaGNC">         594 :         status := Ready</span></span>
 <span id="L427"><span class="lineNum">     427</span> <span class="tlaGNC">         594 :         for _, q := range queues {</span></span>
-<span id="L428"><span class="lineNum">     428</span> <span class="tlaGNC">         975 :                 if q.Status() != gmq.Connected {</span></span>
-<span id="L429"><span class="lineNum">     429</span> <span class="tlaGNC">         527 :                         status = NotReady</span></span>
-<span id="L430"><span class="lineNum">     430</span> <span class="tlaGNC">         527 :                         break</span></span>
+<span id="L428"><span class="lineNum">     428</span> <span class="tlaGNC">         995 :                 if q.Status() != gmq.Connected {</span></span>
+<span id="L429"><span class="lineNum">     429</span> <span class="tlaGNC">         526 :                         status = NotReady</span></span>
+<span id="L430"><span class="lineNum">     430</span> <span class="tlaGNC">         526 :                         break</span></span>
 <span id="L431"><span class="lineNum">     431</span>              :                 }</span>
 <span id="L432"><span class="lineNum">     432</span>              :         }</span>
 <span id="L433"><span class="lineNum">     433</span> <span class="tlaGNC">         594 :         if c.set(status) {</span></span>
@@ -653,7 +653,7 @@
 <span id="L591"><span class="lineNum">     591</span> <span class="tlaGNC">          79 :         if err != nil {</span></span>
 <span id="L592"><span class="lineNum">     592</span> <span class="tlaGNC">           8 :                 return t, err</span></span>
 <span id="L593"><span class="lineNum">     593</span> <span class="tlaGNC">           8 :         }</span></span>
-<span id="L594"><span class="lineNum">     594</span> <span class="tlaGNC">          70 :         return t.UTC(), nil</span></span>
+<span id="L594"><span class="lineNum">     594</span> <span class="tlaGNC">          71 :         return t.UTC(), nil</span></span>
 <span id="L595"><span class="lineNum">     595</span>              : }</span>
 <span id="L596"><span class="lineNum">     596</span>              : </span>
 <span id="L597"><span class="lineNum">     597</span>              : // To pointer of the non-empty string. Returns `nil` for empty strings.</span>

@@ -37,7 +37,7 @@
           </tr>
           <tr>
             <td class="headerItem">Test Date:</td>
-            <td class="headerValue">2026-12-06 03:25:17</td>
+            <td class="headerValue">2026-12-06 08:12:13</td>
             <td></td>
             <td class="headerItem">Functions:</td>
             <td class="headerCovTableEntryHi">-</td>
@@ -369,7 +369,7 @@
 <span id="L307"><span class="lineNum">     307</span>              : func (q *MqttQueue) eventLoop(stop &lt;-chan struct{}) {</span>
 <span id="L308"><span class="lineNum">     308</span> <span class="tlaGNC">          38 :         reconnect := time.Duration(q.opts.ReconnectMS) * time.Millisecond</span></span>
 <span id="L309"><span class="lineNum">     309</span> <span class="tlaGNC">          38 :         for {</span></span>
-<span id="L310"><span class="lineNum">     310</span> <span class="tlaGNC">         120 :                 if !waitStatus(q.conn.status, stop, func(s Status) bool { return s == Connected }) {</span></span>
+<span id="L310"><span class="lineNum">     310</span> <span class="tlaGNC">         122 :                 if !waitStatus(q.conn.status, stop, func(s Status) bool { return s == Connected }) {</span></span>
 <span id="L311"><span class="lineNum">     311</span> <span class="tlaGNC">           2 :                         return</span></span>
 <span id="L312"><span class="lineNum">     312</span> <span class="tlaGNC">           2 :                 }</span></span>
 <span id="L313"><span class="lineNum">     313</span>              : </span>
@@ -434,8 +434,8 @@
 <span id="L372"><span class="lineNum">     372</span>              : }</span>
 <span id="L373"><span class="lineNum">     373</span>              : </span>
 <span id="L374"><span class="lineNum">     374</span>              : func (m *mqttMessage) Payload() []byte {</span>
-<span id="L375"><span class="lineNum">     375</span> <span class="tlaGNC">          30 :         return m.packet.Payload</span></span>
-<span id="L376"><span class="lineNum">     376</span> <span class="tlaGNC">          30 : }</span></span>
+<span id="L375"><span class="lineNum">     375</span> <span class="tlaGNC">          28 :         return m.packet.Payload</span></span>
+<span id="L376"><span class="lineNum">     376</span> <span class="tlaGNC">          28 : }</span></span>
 <span id="L377"><span class="lineNum">     377</span>              : </span>
 <span id="L378"><span class="lineNum">     378</span>              : func (m *mqttMessage) ContentType() string {</span>
 <span id="L379"><span class="lineNum">     379</span> <span class="tlaGNC">           3 :         if m.packet.Properties == nil {</span></span>
@@ -469,13 +469,13 @@
 <span id="L407"><span class="lineNum">     407</span>              : // receives the packet is closed, and the broker will send the message again with the persistent</span>
 <span id="L408"><span class="lineNum">     408</span>              : // session.</span>
 <span id="L409"><span class="lineNum">     409</span>              : func (m *mqttMessage) sendAck() error {</span>
-<span id="L410"><span class="lineNum">     410</span> <span class="tlaGNC">          31 :         if m.acked.Swap(true) || mqttClientDone(m.client) {</span></span>
+<span id="L410"><span class="lineNum">     410</span> <span class="tlaGNC">          30 :         if m.acked.Swap(true) || mqttClientDone(m.client) {</span></span>
 <span id="L411"><span class="lineNum">     411</span> <span class="tlaGNC">           2 :                 return nil</span></span>
 <span id="L412"><span class="lineNum">     412</span> <span class="tlaGNC">           2 :         }</span></span>
-<span id="L413"><span class="lineNum">     413</span> <span class="tlaGNC">          29 :         if err := m.client.Ack(m.packet); err != nil &amp;&amp; !errors.Is(err, paho.ErrPacketNotFound) {</span></span>
+<span id="L413"><span class="lineNum">     413</span> <span class="tlaGNC">          28 :         if err := m.client.Ack(m.packet); err != nil &amp;&amp; !errors.Is(err, paho.ErrPacketNotFound) {</span></span>
 <span id="L414"><span class="lineNum">     414</span> <span class="tlaUNC">           0 :                 return err</span></span>
 <span id="L415"><span class="lineNum">     415</span> <span class="tlaUNC">           0 :         }</span></span>
-<span id="L416"><span class="lineNum">     416</span> <span class="tlaGNC">          29 :         return nil</span></span>
+<span id="L416"><span class="lineNum">     416</span> <span class="tlaGNC">          28 :         return nil</span></span>
 <span id="L417"><span class="lineNum">     417</span>              : }</span>
 <span id="L418"><span class="lineNum">     418</span>              : </span>
 <span id="L419"><span class="lineNum">     419</span>              : // To calculate the length of the properties of the Publish packet.</span>

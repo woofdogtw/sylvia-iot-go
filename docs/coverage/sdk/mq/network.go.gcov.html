@@ -37,7 +37,7 @@
           </tr>
           <tr>
             <td class="headerItem">Test Date:</td>
-            <td class="headerValue">2026-12-06 03:25:18</td>
+            <td class="headerValue">2026-12-06 08:12:13</td>
             <td></td>
             <td class="headerItem">Functions:</td>
             <td class="headerCovTableEntryHi">-</td>
@@ -461,9 +461,9 @@
 <span id="L399"><span class="lineNum">     399</span> <span class="tlaGNC">         110 :         ctx, span := otelutil.MqSpan(queue.Name(), message.Headers())</span></span>
 <span id="L400"><span class="lineNum">     400</span> <span class="tlaGNC">         110 :         defer span.End()</span></span>
 <span id="L401"><span class="lineNum">     401</span> <span class="tlaGNC">         110 : </span></span>
-<span id="L402"><span class="lineNum">     402</span> <span class="tlaGNC">         109 :         format, ok := FormatFromContentType(message.ContentType())</span></span>
-<span id="L403"><span class="lineNum">     403</span> <span class="tlaGNC">         109 :         handler := h.mgr.handler</span></span>
-<span id="L404"><span class="lineNum">     404</span> <span class="tlaGNC">         109 :         if !ok || handler == nil {</span></span>
+<span id="L402"><span class="lineNum">     402</span> <span class="tlaGNC">         110 :         format, ok := FormatFromContentType(message.ContentType())</span></span>
+<span id="L403"><span class="lineNum">     403</span> <span class="tlaGNC">         110 :         handler := h.mgr.handler</span></span>
+<span id="L404"><span class="lineNum">     404</span> <span class="tlaGNC">         110 :         if !ok || handler == nil {</span></span>
 <span id="L405"><span class="lineNum">     405</span> <span class="tlaGNC">           4 :                 _ = message.Ack()</span></span>
 <span id="L406"><span class="lineNum">     406</span> <span class="tlaGNC">           4 :                 return</span></span>
 <span id="L407"><span class="lineNum">     407</span> <span class="tlaGNC">           4 :         }</span></span>
@@ -483,7 +483,7 @@
 <span id="L421"><span class="lineNum">     421</span> <span class="tlaGNC">          22 :                         _ = message.Ack()</span></span>
 <span id="L422"><span class="lineNum">     422</span> <span class="tlaGNC">          22 :                         return</span></span>
 <span id="L423"><span class="lineNum">     423</span> <span class="tlaGNC">          22 :                 }</span></span>
-<span id="L424"><span class="lineNum">     424</span> <span class="tlaGNC">          60 :                 switch new := ctrl.new.(type) {</span></span>
+<span id="L424"><span class="lineNum">     424</span> <span class="tlaGNC">          59 :                 switch new := ctrl.new.(type) {</span></span>
 <span id="L425"><span class="lineNum">     425</span>              :                 case *NetCtrlAddDevice:</span>
 <span id="L426"><span class="lineNum">     426</span> <span class="tlaGNC">          10 :                         err = handler.OnCtrlAddDevice(ctx, h.mgr, ctrl.time, new)</span></span>
 <span id="L427"><span class="lineNum">     427</span>              :                 case *NetCtrlAddDeviceBulk:</span>
@@ -567,7 +567,7 @@
 <span id="L505"><span class="lineNum">     505</span>              :                 case *msg.NetworkCtrl_DelDevice:</span>
 <span id="L506"><span class="lineNum">     506</span> <span class="tlaGNC">           5 :                         ctrl.new = &amp;NetCtrlDelDevice{NetworkAddr: op.DelDevice.GetNetworkAddr()}</span></span>
 <span id="L507"><span class="lineNum">     507</span>              :                 case *msg.NetworkCtrl_DelDeviceBulk:</span>
-<span id="L508"><span class="lineNum">     508</span> <span class="tlaGNC">           5 :                         ctrl.new = &amp;NetCtrlDelDeviceBulk{NetworkAddrs: op.DelDeviceBulk.GetNetworkAddrs()}</span></span>
+<span id="L508"><span class="lineNum">     508</span> <span class="tlaGNC">           4 :                         ctrl.new = &amp;NetCtrlDelDeviceBulk{NetworkAddrs: op.DelDeviceBulk.GetNetworkAddrs()}</span></span>
 <span id="L509"><span class="lineNum">     509</span>              :                 case *msg.NetworkCtrl_DelDeviceRange:</span>
 <span id="L510"><span class="lineNum">     510</span> <span class="tlaGNC">           5 :                         ctrl.new = &amp;NetCtrlDelDeviceRange{</span></span>
 <span id="L511"><span class="lineNum">     511</span> <span class="tlaGNC">           5 :                                 StartAddr: op.DelDeviceRange.GetStartAddr(),</span></span>
@@ -576,15 +576,15 @@
 <span id="L514"><span class="lineNum">     514</span>              :                 default:</span>
 <span id="L515"><span class="lineNum">     515</span> <span class="tlaGNC">           2 :                         return nil, errors.New(&quot;no operation&quot;)</span></span>
 <span id="L516"><span class="lineNum">     516</span>              :                 }</span>
-<span id="L517"><span class="lineNum">     517</span> <span class="tlaGNC">          30 :                 return ctrl, nil</span></span>
+<span id="L517"><span class="lineNum">     517</span> <span class="tlaGNC">          29 :                 return ctrl, nil</span></span>
 <span id="L518"><span class="lineNum">     518</span>              :         }</span>
 <span id="L519"><span class="lineNum">     519</span>              : </span>
 <span id="L520"><span class="lineNum">     520</span> <span class="tlaGNC">          48 :         var data netCtrlInner</span></span>
 <span id="L521"><span class="lineNum">     521</span> <span class="tlaGNC">          48 :         if err := json.Unmarshal(payload, &amp;data); err != nil {</span></span>
 <span id="L522"><span class="lineNum">     522</span> <span class="tlaGNC">           2 :                 return nil, err</span></span>
 <span id="L523"><span class="lineNum">     523</span> <span class="tlaGNC">           2 :         }</span></span>
-<span id="L524"><span class="lineNum">     524</span> <span class="tlaGNC">          45 :         dTime, err := parseTime(data.Time)</span></span>
-<span id="L525"><span class="lineNum">     525</span> <span class="tlaGNC">          45 :         if err != nil {</span></span>
+<span id="L524"><span class="lineNum">     524</span> <span class="tlaGNC">          46 :         dTime, err := parseTime(data.Time)</span></span>
+<span id="L525"><span class="lineNum">     525</span> <span class="tlaGNC">          46 :         if err != nil {</span></span>
 <span id="L526"><span class="lineNum">     526</span> <span class="tlaGNC">           2 :                 return nil, err</span></span>
 <span id="L527"><span class="lineNum">     527</span> <span class="tlaGNC">           2 :         }</span></span>
 <span id="L528"><span class="lineNum">     528</span> <span class="tlaGNC">          44 :         ctrl := &amp;netCtrlMsg{time: dTime}</span></span>

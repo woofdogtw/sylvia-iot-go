@@ -37,7 +37,7 @@
           </tr>
           <tr>
             <td class="headerItem">Test Date:</td>
-            <td class="headerValue">2026-12-06 03:25:17</td>
+            <td class="headerValue">2026-12-06 08:12:13</td>
             <td></td>
             <td class="headerItem">Functions:</td>
             <td class="headerCovTableEntryHi">-</td>
@@ -212,8 +212,8 @@
 <span id="L150"><span class="lineNum">     150</span> <span class="tlaGNC">           2 : }</span></span>
 <span id="L151"><span class="lineNum">     151</span>              : </span>
 <span id="L152"><span class="lineNum">     152</span>              : func (q *AmqpQueue) Status() Status {</span>
-<span id="L153"><span class="lineNum">     153</span> <span class="tlaGNC">         106 :         return q.status.get()</span></span>
-<span id="L154"><span class="lineNum">     154</span> <span class="tlaGNC">         106 : }</span></span>
+<span id="L153"><span class="lineNum">     153</span> <span class="tlaGNC">          65 :         return q.status.get()</span></span>
+<span id="L154"><span class="lineNum">     154</span> <span class="tlaGNC">          65 : }</span></span>
 <span id="L155"><span class="lineNum">     155</span>              : </span>
 <span id="L156"><span class="lineNum">     156</span>              : func (q *AmqpQueue) SubscribeStatus() (&lt;-chan Status, func()) {</span>
 <span id="L157"><span class="lineNum">     157</span> <span class="tlaGNC">           2 :         return q.status.subscribe()</span></span>
@@ -320,25 +320,25 @@
 <span id="L258"><span class="lineNum">     258</span> <span class="tlaGNC">           3 :                         headers[h.Name] = h.Value</span></span>
 <span id="L259"><span class="lineNum">     259</span> <span class="tlaGNC">           3 :                 }</span></span>
 <span id="L260"><span class="lineNum">     260</span>              :         }</span>
-<span id="L261"><span class="lineNum">     261</span> <span class="tlaGNC">          78 :         if len(headers) &gt; 0 {</span></span>
+<span id="L261"><span class="lineNum">     261</span> <span class="tlaGNC">          77 :         if len(headers) &gt; 0 {</span></span>
 <span id="L262"><span class="lineNum">     262</span> <span class="tlaGNC">           2 :                 msg.Headers = headers</span></span>
 <span id="L263"><span class="lineNum">     263</span> <span class="tlaGNC">           2 :         }</span></span>
 <span id="L264"><span class="lineNum">     264</span>              :         // Broadcast messages without subscribers are not errors, so only unicast is mandatory.</span>
-<span id="L265"><span class="lineNum">     265</span> <span class="tlaGNC">          78 :         mandatory := q.opts.Reliable &amp;&amp; !q.opts.Broadcast</span></span>
-<span id="L266"><span class="lineNum">     266</span> <span class="tlaGNC">          78 :         var exchange, routingKey string</span></span>
-<span id="L267"><span class="lineNum">     267</span> <span class="tlaGNC">          78 :         if q.opts.Broadcast {</span></span>
+<span id="L265"><span class="lineNum">     265</span> <span class="tlaGNC">          79 :         mandatory := q.opts.Reliable &amp;&amp; !q.opts.Broadcast</span></span>
+<span id="L266"><span class="lineNum">     266</span> <span class="tlaGNC">          79 :         var exchange, routingKey string</span></span>
+<span id="L267"><span class="lineNum">     267</span> <span class="tlaGNC">          79 :         if q.opts.Broadcast {</span></span>
 <span id="L268"><span class="lineNum">     268</span> <span class="tlaGNC">           7 :                 exchange = q.opts.Name</span></span>
 <span id="L269"><span class="lineNum">     269</span> <span class="tlaGNC">           7 :         } else {</span></span>
-<span id="L270"><span class="lineNum">     270</span> <span class="tlaGNC">          71 :                 routingKey = q.opts.Name</span></span>
-<span id="L271"><span class="lineNum">     271</span> <span class="tlaGNC">          71 :         }</span></span>
+<span id="L270"><span class="lineNum">     270</span> <span class="tlaGNC">          72 :                 routingKey = q.opts.Name</span></span>
+<span id="L271"><span class="lineNum">     271</span> <span class="tlaGNC">          72 :         }</span></span>
 <span id="L272"><span class="lineNum">     272</span>              : </span>
-<span id="L273"><span class="lineNum">     273</span> <span class="tlaGNC">          78 :         if !q.opts.Reliable {</span></span>
+<span id="L273"><span class="lineNum">     273</span> <span class="tlaGNC">          79 :         if !q.opts.Reliable {</span></span>
 <span id="L274"><span class="lineNum">     274</span> <span class="tlaGNC">          14 :                 return channel.PublishWithContext(ctx, exchange, routingKey, false, false, msg)</span></span>
-<span id="L275"><span class="lineNum">     275</span> <span class="tlaGNC">          78 :         } else if confirms == nil {</span></span>
+<span id="L275"><span class="lineNum">     275</span> <span class="tlaGNC">          79 :         } else if confirms == nil {</span></span>
 <span id="L276"><span class="lineNum">     276</span> <span class="tlaUNC">           0 :                 return NotConnected</span></span>
 <span id="L277"><span class="lineNum">     277</span> <span class="tlaUNC">           0 :         }</span></span>
 <span id="L278"><span class="lineNum">     278</span>              : </span>
-<span id="L279"><span class="lineNum">     279</span> <span class="tlaGNC">          64 :         result, err := confirms.publish(func(tag uint64) error {</span></span>
+<span id="L279"><span class="lineNum">     279</span> <span class="tlaGNC">          65 :         result, err := confirms.publish(func(tag uint64) error {</span></span>
 <span id="L280"><span class="lineNum">     280</span> <span class="tlaGNC">          65 :                 if mandatory {</span></span>
 <span id="L281"><span class="lineNum">     281</span> <span class="tlaGNC">          62 :                         if msg.Headers == nil {</span></span>
 <span id="L282"><span class="lineNum">     282</span> <span class="tlaGNC">          60 :                                 msg.Headers = amqp.Table{}</span></span>
@@ -372,10 +372,10 @@
 <span id="L310"><span class="lineNum">     310</span>              : </span>
 <span id="L311"><span class="lineNum">     311</span>              : // Get message handler with mutex.</span>
 <span id="L312"><span class="lineNum">     312</span>              : func (q *AmqpQueue) getMsgHandler() QueueMessageHandler {</span>
-<span id="L313"><span class="lineNum">     313</span> <span class="tlaGNC">         141 :         q.msgHandlerMutex.RLock()</span></span>
-<span id="L314"><span class="lineNum">     314</span> <span class="tlaGNC">         141 :         defer q.msgHandlerMutex.RUnlock()</span></span>
-<span id="L315"><span class="lineNum">     315</span> <span class="tlaGNC">         141 :         return q.msgHandler</span></span>
-<span id="L316"><span class="lineNum">     316</span> <span class="tlaGNC">         141 : }</span></span>
+<span id="L313"><span class="lineNum">     313</span> <span class="tlaGNC">         147 :         q.msgHandlerMutex.RLock()</span></span>
+<span id="L314"><span class="lineNum">     314</span> <span class="tlaGNC">         147 :         defer q.msgHandlerMutex.RUnlock()</span></span>
+<span id="L315"><span class="lineNum">     315</span> <span class="tlaGNC">         147 :         return q.msgHandler</span></span>
+<span id="L316"><span class="lineNum">     316</span> <span class="tlaGNC">         147 : }</span></span>
 <span id="L317"><span class="lineNum">     317</span>              : </span>
 <span id="L318"><span class="lineNum">     318</span>              : // The error handling.</span>
 <span id="L319"><span class="lineNum">     319</span>              : func (q *AmqpQueue) onError(err error) {</span>
@@ -543,26 +543,26 @@
 <span id="L481"><span class="lineNum">     481</span> <span class="tlaUNC">           0 :         }</span></span>
 <span id="L482"><span class="lineNum">     482</span> <span class="tlaGNC">          23 :         go func() {</span></span>
 <span id="L483"><span class="lineNum">     483</span> <span class="tlaGNC">          23 :                 for delivery := range deliveries {</span></span>
-<span id="L484"><span class="lineNum">     484</span> <span class="tlaGNC">         113 :                         handler := q.getMsgHandler()</span></span>
-<span id="L485"><span class="lineNum">     485</span> <span class="tlaGNC">         113 :                         if handler == nil {</span></span>
+<span id="L484"><span class="lineNum">     484</span> <span class="tlaGNC">         119 :                         handler := q.getMsgHandler()</span></span>
+<span id="L485"><span class="lineNum">     485</span> <span class="tlaGNC">         119 :                         if handler == nil {</span></span>
 <span id="L486"><span class="lineNum">     486</span> <span class="tlaUNC">           0 :                                 continue</span></span>
 <span id="L487"><span class="lineNum">     487</span>              :                         }</span>
-<span id="L488"><span class="lineNum">     488</span> <span class="tlaGNC">         113 :                         msg := &amp;amqpMessage{</span></span>
-<span id="L489"><span class="lineNum">     489</span> <span class="tlaGNC">         113 :                                 channel:     channel,</span></span>
-<span id="L490"><span class="lineNum">     490</span> <span class="tlaGNC">         113 :                                 delivery:    delivery.DeliveryTag,</span></span>
-<span id="L491"><span class="lineNum">     491</span> <span class="tlaGNC">         113 :                                 content:     delivery.Body,</span></span>
-<span id="L492"><span class="lineNum">     492</span> <span class="tlaGNC">         113 :                                 contentType: delivery.ContentType,</span></span>
-<span id="L493"><span class="lineNum">     493</span> <span class="tlaGNC">         113 :                                 headers:     amqpGetHeaders(delivery.Headers),</span></span>
-<span id="L494"><span class="lineNum">     494</span> <span class="tlaGNC">         113 :                         }</span></span>
-<span id="L495"><span class="lineNum">     495</span> <span class="tlaGNC">         113 :                         go handler.OnMessage(q, msg)</span></span>
+<span id="L488"><span class="lineNum">     488</span> <span class="tlaGNC">         119 :                         msg := &amp;amqpMessage{</span></span>
+<span id="L489"><span class="lineNum">     489</span> <span class="tlaGNC">         119 :                                 channel:     channel,</span></span>
+<span id="L490"><span class="lineNum">     490</span> <span class="tlaGNC">         119 :                                 delivery:    delivery.DeliveryTag,</span></span>
+<span id="L491"><span class="lineNum">     491</span> <span class="tlaGNC">         119 :                                 content:     delivery.Body,</span></span>
+<span id="L492"><span class="lineNum">     492</span> <span class="tlaGNC">         119 :                                 contentType: delivery.ContentType,</span></span>
+<span id="L493"><span class="lineNum">     493</span> <span class="tlaGNC">         119 :                                 headers:     amqpGetHeaders(delivery.Headers),</span></span>
+<span id="L494"><span class="lineNum">     494</span> <span class="tlaGNC">         119 :                         }</span></span>
+<span id="L495"><span class="lineNum">     495</span> <span class="tlaGNC">         119 :                         go handler.OnMessage(q, msg)</span></span>
 <span id="L496"><span class="lineNum">     496</span>              :                 }</span>
 <span id="L497"><span class="lineNum">     497</span>              :         }()</span>
 <span id="L498"><span class="lineNum">     498</span> <span class="tlaGNC">          23 :         return nil</span></span>
 <span id="L499"><span class="lineNum">     499</span>              : }</span>
 <span id="L500"><span class="lineNum">     500</span>              : </span>
 <span id="L501"><span class="lineNum">     501</span>              : func (m *amqpMessage) Payload() []byte {</span>
-<span id="L502"><span class="lineNum">     502</span> <span class="tlaGNC">         113 :         return m.content</span></span>
-<span id="L503"><span class="lineNum">     503</span> <span class="tlaGNC">         113 : }</span></span>
+<span id="L502"><span class="lineNum">     502</span> <span class="tlaGNC">         119 :         return m.content</span></span>
+<span id="L503"><span class="lineNum">     503</span> <span class="tlaGNC">         119 : }</span></span>
 <span id="L504"><span class="lineNum">     504</span>              : </span>
 <span id="L505"><span class="lineNum">     505</span>              : func (m *amqpMessage) ContentType() string {</span>
 <span id="L506"><span class="lineNum">     506</span> <span class="tlaGNC">           3 :         return m.contentType</span></span>
@@ -577,8 +577,8 @@
 <span id="L515"><span class="lineNum">     515</span> <span class="tlaGNC">          26 : }</span></span>
 <span id="L516"><span class="lineNum">     516</span>              : </span>
 <span id="L517"><span class="lineNum">     517</span>              : func (m *amqpMessage) Nack() error {</span>
-<span id="L518"><span class="lineNum">     518</span> <span class="tlaGNC">          87 :         return m.channel.Nack(m.delivery, false, true)</span></span>
-<span id="L519"><span class="lineNum">     519</span> <span class="tlaGNC">          87 : }</span></span>
+<span id="L518"><span class="lineNum">     518</span> <span class="tlaGNC">          93 :         return m.channel.Nack(m.delivery, false, true)</span></span>
+<span id="L519"><span class="lineNum">     519</span> <span class="tlaGNC">          93 : }</span></span>
 <span id="L520"><span class="lineNum">     520</span>              : </span>
 <span id="L521"><span class="lineNum">     521</span>              : // To create an empty instance.</span>
 <span id="L522"><span class="lineNum">     522</span>              : func newAmqpConfirms() *amqpConfirms {</span>
@@ -625,9 +625,9 @@
 <span id="L563"><span class="lineNum">     563</span>              : // the confirm result.</span>
 <span id="L564"><span class="lineNum">     564</span>              : func (c *amqpConfirms) publish(publish func(tag uint64) error,</span>
 <span id="L565"><span class="lineNum">     565</span>              :         nextTag func() uint64) (&lt;-chan error, error) {</span>
-<span id="L566"><span class="lineNum">     566</span> <span class="tlaGNC">          64 :         c.publishMutex.Lock()</span></span>
-<span id="L567"><span class="lineNum">     567</span> <span class="tlaGNC">          64 :         defer c.publishMutex.Unlock()</span></span>
-<span id="L568"><span class="lineNum">     568</span> <span class="tlaGNC">          64 : </span></span>
+<span id="L566"><span class="lineNum">     566</span> <span class="tlaGNC">          65 :         c.publishMutex.Lock()</span></span>
+<span id="L567"><span class="lineNum">     567</span> <span class="tlaGNC">          65 :         defer c.publishMutex.Unlock()</span></span>
+<span id="L568"><span class="lineNum">     568</span> <span class="tlaGNC">          65 : </span></span>
 <span id="L569"><span class="lineNum">     569</span> <span class="tlaGNC">          65 :         tag := nextTag()</span></span>
 <span id="L570"><span class="lineNum">     570</span> <span class="tlaGNC">          65 :         result := make(chan error, 1)</span></span>
 <span id="L571"><span class="lineNum">     571</span> <span class="tlaGNC">          65 :         c.mutex.Lock()</span></span>
@@ -693,21 +693,21 @@
 <span id="L631"><span class="lineNum">     631</span>              : </span>
 <span id="L632"><span class="lineNum">     632</span>              : // To get the string headers except the internal sequence header. Headers are sorted by names.</span>
 <span id="L633"><span class="lineNum">     633</span>              : func amqpGetHeaders(table amqp.Table) []MsgHeader {</span>
-<span id="L634"><span class="lineNum">     634</span> <span class="tlaGNC">         113 :         if len(table) == 0 {</span></span>
+<span id="L634"><span class="lineNum">     634</span> <span class="tlaGNC">         119 :         if len(table) == 0 {</span></span>
 <span id="L635"><span class="lineNum">     635</span> <span class="tlaGNC">          18 :                 return nil</span></span>
 <span id="L636"><span class="lineNum">     636</span> <span class="tlaGNC">          18 :         }</span></span>
-<span id="L637"><span class="lineNum">     637</span> <span class="tlaGNC">          95 :         headers := make([]MsgHeader, 0, len(table))</span></span>
-<span id="L638"><span class="lineNum">     638</span> <span class="tlaGNC">          95 :         for name, value := range table {</span></span>
-<span id="L639"><span class="lineNum">     639</span> <span class="tlaGNC">          98 :                 if name == amqpSeqHeader {</span></span>
-<span id="L640"><span class="lineNum">     640</span> <span class="tlaGNC">          95 :                         continue</span></span>
+<span id="L637"><span class="lineNum">     637</span> <span class="tlaGNC">         101 :         headers := make([]MsgHeader, 0, len(table))</span></span>
+<span id="L638"><span class="lineNum">     638</span> <span class="tlaGNC">         101 :         for name, value := range table {</span></span>
+<span id="L639"><span class="lineNum">     639</span> <span class="tlaGNC">         104 :                 if name == amqpSeqHeader {</span></span>
+<span id="L640"><span class="lineNum">     640</span> <span class="tlaGNC">         101 :                         continue</span></span>
 <span id="L641"><span class="lineNum">     641</span>              :                 }</span>
 <span id="L642"><span class="lineNum">     642</span> <span class="tlaGNC">           3 :                 if value, ok := value.(string); ok {</span></span>
 <span id="L643"><span class="lineNum">     643</span> <span class="tlaGNC">           3 :                         headers = append(headers, MsgHeader{Name: name, Value: value})</span></span>
 <span id="L644"><span class="lineNum">     644</span> <span class="tlaGNC">           3 :                 }</span></span>
 <span id="L645"><span class="lineNum">     645</span>              :         }</span>
-<span id="L646"><span class="lineNum">     646</span> <span class="tlaGNC">          95 :         if len(headers) == 0 {</span></span>
-<span id="L647"><span class="lineNum">     647</span> <span class="tlaGNC">          93 :                 return nil</span></span>
-<span id="L648"><span class="lineNum">     648</span> <span class="tlaGNC">          93 :         }</span></span>
+<span id="L646"><span class="lineNum">     646</span> <span class="tlaGNC">         101 :         if len(headers) == 0 {</span></span>
+<span id="L647"><span class="lineNum">     647</span> <span class="tlaGNC">          99 :                 return nil</span></span>
+<span id="L648"><span class="lineNum">     648</span> <span class="tlaGNC">          99 :         }</span></span>
 <span id="L649"><span class="lineNum">     649</span> <span class="tlaGNC">           3 :         slices.SortFunc(headers, func(a, b MsgHeader) int { return strings.Compare(a.Name, b.Name) })</span></span>
 <span id="L650"><span class="lineNum">     650</span> <span class="tlaGNC">           2 :         return headers</span></span>
 <span id="L651"><span class="lineNum">     651</span>              : }</span>
