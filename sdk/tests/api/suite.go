@@ -10,6 +10,9 @@ func Suite() func() {
 			It("NewClient()", testHttpNew)
 			It("Request()", testHttpReq)
 			It("Request() with error", testHttpReqErr)
+			It("Request() with a mock server", testHttpReqMock)
+			It("NewHTTPClient() with timeouts", testHttpClientTimeout)
+			It("NewHTTPClient() with TLS", testHttpClientTLS)
 		})
 
 		Describe("user", func() {
@@ -17,6 +20,7 @@ func Suite() func() {
 			It("GetUser() with error", testUserGetErr)
 			It("UpdateUser()", testUserUpdate)
 			It("UpdateUser() with error", testUserUpdateErr)
+			It("GetUser() and UpdateUser() with a mock server", testUserMock)
 		})
 	}
 }

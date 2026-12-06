@@ -9,3 +9,6 @@ with Go implementation.
 - SDK
     - [general-mq](./general-mq)
     - [sdk](./sdk)
+
+The v0.2 releases work with sylvia-iot-core v0.5. The JSON message format also works with
+sylvia-iot-core v0.4 and earlier.

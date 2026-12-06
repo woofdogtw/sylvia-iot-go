@@ -20,6 +20,7 @@ func Suite() func() {
 			It("400", authTest400)
 			It("401", authTest401)
 			It("503", authTest503)
+			It("with a mock server", authTestMock)
 		})
 	}
 }

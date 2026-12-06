@@ -8,11 +8,13 @@ features:
   - It is RECOMMENDED to use the `service` role for clients, not to use `admin`, `manager` or
     `user` roles.
   - Refresh token automatically to integrate network servers and application servers (or adapters)
-    conviniently because they do not need to do multiple operations for one API request.
+    conveniently because they do not need to do multiple operations for one API request.
 
 Here is an example to create a client to access an API:
 
 	import (
+		"context"
+
 		"github.com/woofdogtw/sylvia-iot-go/sdk/api"
 	)
 
@@ -24,7 +26,18 @@ Here is an example to create a client to access an API:
 			ClientSecret: "ADAPTER_CLIENT_SECRET",
 		}
 		client, _ := api.NewClient(opts)
-		client.Request("GET", "/api/v1/user", nil)
+		statusCode, body, err := client.Request(context.Background(), "GET", "/api/v1/user", nil)
+		if err != nil {
+			// Handle error.
+			// Native and OAuth2 (`*api.Oauth2Error`) errors must be handled here.
+		}
+		// Handle response.
+		// All status code except 401 must be handled here.
+		_, _ = statusCode, body
 	}
+
+The client uses `NewHTTPClient()` with the connection timeout and the idle read timeout of
+`ClientOptions`. The trace context of the context is injected into request headers with the
+OpenTelemetry propagator, such as the one set by `telemetry.Init()`.
 */
 package api

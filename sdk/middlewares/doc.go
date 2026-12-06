@@ -15,10 +15,12 @@ Here is an example to wrap the auth middleware and how to get token information:
 
 	func main() {
 		r := gin.Default()
-		r.Use(middlewares.AuthMiddleware("http://localhost:1080/auth/api/v1/auth/tokeninfo"))
+		// Use `api.NewHTTPClient()` with `TLSConfig` for self-signed certificates.
+		authUri := "http://localhost:1080/auth/api/v1/auth/tokeninfo"
+		r.Use(middlewares.AuthMiddleware(authUri, nil))
 		r.GET("/", func(c *gin.Context) {
 			_tokenInfo, _ := c.Get(middlewares.TokenInfoKey)
-			tokenInfo, _ := _tokenInfo.(middlewares.FullTokenInfo)
+			tokenInfo, _ := _tokenInfo.(*middlewares.FullTokenInfo)
 			fmt.Printf("%+v\n", tokenInfo)
 			c.AbortWithStatus(204)
 		})

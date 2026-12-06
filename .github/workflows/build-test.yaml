@@ -14,24 +14,26 @@ jobs:
     permissions:
       contents: write
     runs-on: ubuntu-26.04
-    services:
-      rabbitmq:
-        image: rabbitmq:4.4.0-management-alpine
-        ports:
-          - 5671:5671
-          - 5672:5672
-          - 15672:15672
-      emqx:
-        image: emqx/emqx:6.3.3
-        ports:
-          - 1883:1883
-          - 8883:8883
-          - 18083:18083
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+      - name: Run RabbitMQ with the test certificate
+        run: >
+          docker run -d --rm --name rabbitmq
+          -p 5671:5671 -p 5672:5672 -p 15672:15672
+          -v "$(pwd)/.github/workflows/files/certs":/conf/certs:ro
+          -v "$(pwd)/.github/workflows/files/rabbitmq-tls.conf":/etc/rabbitmq/conf.d/20-tls.conf:ro
+          rabbitmq:4.4.1-management-alpine
+      - name: Run EMQX with the test certificate
+        run: >
+          docker run -d --rm --name emqx
+          -p 1883:1883 -p 8883:8883 -p 18083:18083
+          -e EMQX_LISTENERS__SSL__DEFAULT__SSL_OPTIONS__CERTFILE=/conf/certs/server.crt
+          -e EMQX_LISTENERS__SSL__DEFAULT__SSL_OPTIONS__KEYFILE=/conf/certs/server.key
+          -v "$(pwd)/.github/workflows/files/certs":/conf/certs:ro
+          emqx/emqx:6.3.3
       - name: Install Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           go-version: "stable"
       - name: Install tools
@@ -46,6 +48,16 @@ jobs:
         run: |
           sqlite3 test.db < $(pwd)/.github/workflows/files/test.db.sql
           ./sylvia-iot-core -f $(pwd)/.github/workflows/files/config.json5 > /dev/null &
+      - name: Wait for brokers
+        run: |
+          for i in $(seq 1 60); do
+            if curl -sf -u guest:guest http://localhost:15672/api/overview > /dev/null &&
+              curl -sf http://localhost:18083/api/v5/status > /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
       - name: Run test - general-mq
         uses: nick-fields/retry@v4
         env:
@@ -63,7 +75,7 @@ jobs:
           timeout_minutes: 60
           max_attempts: 5
           command: >
-            go test -tags= -v -cover -covermode=count -coverpkg ./$PROJ/api,./$PROJ/constants,./$PROJ/mq,./$PROJ/middlewares -coverprofile ./$PROJ.out ./$PROJ/tests
+            go test -tags= -v -cover -covermode=count -coverpkg ./$PROJ/api,./$PROJ/constants,./$PROJ/internal/...,./$PROJ/middlewares,./$PROJ/mq,./$PROJ/telemetry -coverprofile ./$PROJ.out ./$PROJ/tests
       - name: Collect coverage
         run: |
           gcov2lcov -infile=./general-mq.out -outfile=./general-mq.lcov
@@ -78,3 +90,27 @@ jobs:
         with:
           folder: ./coverage
           target-folder: docs/coverage
+  min-go:
+    name: Build with the minimum Go version of ${{ matrix.proj }}
+    runs-on: ubuntu-26.04
+    strategy:
+      matrix:
+        proj:
+          - general-mq
+          - sdk
+    env:
+      GOTOOLCHAIN: local
+      GOWORK: "off"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Install Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: ${{ matrix.proj }}/go.mod
+      - name: Build and vet
+        working-directory: ${{ matrix.proj }}
+        run: |
+          go version
+          go build ./...
+          go vet ./...

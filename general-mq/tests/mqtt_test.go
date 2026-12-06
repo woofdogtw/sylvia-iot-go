@@ -7,13 +7,22 @@ import (
 func mqttSuite() {
 	Describe("MqttConnection", func() {
 		It("NewMqttConnection() with default", mqttNewConnDefault)
+		It("NewMqttConnection() with zero", mqttNewConnZero)
 		It("NewMqttConnection() with wrong options", mqttNewConnWrongOpts)
+		It("NewMqttConnection() with wrong URIs", mqttNewConnWrongURI)
 
 		It("Status()", mqttConnProperties)
 
 		It("Connect() without handler", mqttConnConnectNoHandler)
 		It("Connect() with handler", mqttConnConnectWithHandler)
 		It("Connect() after Connect()", mqttConnConnectAfterConnect)
+		It("Connect() with timeout", mqttConnConnectTimeout)
+		It("Connect() with reconnect", mqttConnConnectReconnect)
+		It("Connect() with IPv6", mqttConnConnectIPv6)
+		It("Connect() with TLS", mqttConnConnectTLS)
+		It("ConnectAsync()", mqttConnConnectAsync)
+		It("ConnectAsync() with errors, timeout and context", mqttConnConnectAsyncError)
+		It("SubscribeStatus()", mqttConnSubscribeStatus)
 
 		It("RemoveHandler()", mqttConnRemoveHandler)
 
@@ -39,6 +48,7 @@ func mqttSuite() {
 		It("Close() after Close()", mqttQueueCloseAfterClose)
 
 		It("SendMsg() with error conditions", mqttQueueSendError)
+		It("ConnectAsync()", mqttQueueConnectAsync)
 
 		AfterEach(clearState)
 	})
@@ -54,6 +64,13 @@ func mqttSuite() {
 
 		XIt("reliable", mqttScenarioDataReliable)
 		It("best effort", mqttScenarioDataBestEffort)
+		It("nack", mqttScenarioDataNack)
+
+		It("content type", mqttScenarioDataContentType)
+		It("receive maximum", mqttScenarioDataReceiveMaximum)
+		It("packet size limit", mqttScenarioDataPacketSize)
+		It("PUBACK results", mqttScenarioDataConfirm)
+		It("reconnect after kicked by the broker", mqttScenarioKick)
 
 		AfterEach(clearState)
 	})

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"time"
@@ -129,7 +130,7 @@ func testAmqp() {
 		for count := 10; count > 0; count-- {
 			time.Sleep(2 * time.Second)
 			str := fmt.Sprintf("count %d", count)
-			if err := sendQueue.SendMsg([]byte(str)); err != nil {
+			if err := sendQueue.SendMsg(context.Background(), []byte(str), gmq.MsgProps{}); err != nil {
 				fmt.Printf("send %s error: %s\n", str, err)
 			} else {
 				fmt.Printf("send %s ok\n", str)
@@ -223,7 +224,7 @@ func testMqtt() {
 		for count := 10; count > 0; count-- {
 			time.Sleep(2 * time.Second)
 			str := fmt.Sprintf("count %d", count)
-			if err := sendQueue.SendMsg([]byte(str)); err != nil {
+			if err := sendQueue.SendMsg(context.Background(), []byte(str), gmq.MsgProps{}); err != nil {
 				fmt.Printf("send %s error: %s\n", str, err)
 			} else {
 				fmt.Printf("send %s ok\n", str)

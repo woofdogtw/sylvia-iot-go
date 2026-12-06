@@ -1,5 +1,56 @@
 # Changelog
 
+## 0.2.0 - 2026-12-06
+
+Works with [sylvia-iot-core](https://github.com/woofdogtw/sylvia-iot-core) v0.5. Applications and networks that use the JSON format also work with sylvia-iot-core v0.4 and earlier.
+
+### Added
+
+- **MQTT 5**: MQTT connections use MQTT 5 with [paho.golang](https://github.com/eclipse/paho.golang) instead of MQTT 3.1.1. The broker MUST support MQTT 5.
+  - **general-mq**: Add `MaxPacketSize` (default 1 MiB) and `ReceiveMaximum` to `MqttConnectionOptions`, and `CheckMsgSize()` to queues. Sending messages larger than the maximum packet size returns `PacketTooLarge`.
+- **Message properties**: Send and receive the content type and headers of messages.
+  - **general-mq**: Add `MsgProps` for `SendMsg()`, and `ContentType()` and `Headers()` to `Message`. Headers are AMQP message headers or MQTT 5 user properties.
+- **Reliable publishing**: The reliable `SendMsg()` waits for the AMQP publisher confirm or the MQTT PUBACK.
+  - **general-mq**: Add `ConfirmTimeoutMS` (default 10 seconds) to queue options. Unicast messages that cannot be routed to a receiver return `Unroutable`, and rejected messages return `Nacked`.
+- **Connection status events**: Watch status changes and errors of connections and queues instead of polling them.
+  - **general-mq**: Add `SubscribeStatus()`, `SubscribeErrors()` and `ConnectAsync()` to connections and queues. `ConnectAsync()` waits for the connected status, the first error, the timeout or the context.
+  - **sdk**: Add `SubscribeStatus()` and `WaitReady()` to `mq.ApplicationMgr` and `mq.NetworkMgr`, and `OnError()` to their event handlers.
+- **TLS configurations**: Support self-signed certificates and skipping certificate verification.
+  - **general-mq**: Add `TLSConfig` to `AmqpConnectionOptions` and `MqttConnectionOptions`.
+  - **sdk**: Add `TLSConfig` to `mq.Options` and `api.ClientOptions`.
+- **HTTP client timeouts**: HTTP clients time out after 10 seconds of connecting and 30 seconds of idle between reads.
+  - **sdk**: Add `ConnectTimeoutMS`, `ReadTimeoutMS` and `TLSConfig` to `api.ClientOptions`, and `api.NewHTTPClient()` for other HTTP clients. `middlewares.AuthMiddleware()` takes the HTTP client.
+- **Protocol Buffers**: Application and network queues support Protocol Buffers messages besides JSON. Receivers detect the format by the content type of each message.
+  - **sdk**: Add `Format` to `mq.Options` for messages that managers send to the broker. Add the `mq/msg` package generated from `proto/sylvia-iot-sdk.proto` by `proto/gen.sh`.
+- **OpenTelemetry**: Propagate the W3C trace context with HTTP headers and message queue headers, and create consumer spans of received messages. Packages use the OpenTelemetry API only and do nothing without a tracer provider.
+  - **sdk**: Add the `telemetry` package to export spans with OTLP over HTTP with one call of `telemetry.Init()`.
+- **IPv6**: Support IPv6 addresses of hosts in URIs.
+
+### Changed
+
+- **Breaking changes**:
+  - **general-mq**:
+    - Errors are `GmqError` values that implement `error`. Use `errors.Is()` to check them.
+    - `GmqError` values are sorted by names as Rust, and MQTT only `PacketTooLarge` is the last. Use the constants instead of numbers.
+    - `SendMsg()` takes the context and `MsgProps`, and `ConnectAsync()` takes the context and the timeout.
+    - Receivers MUST call `Ack()` or `Nack()` for every message.
+  - **sdk**:
+    - Sending functions of managers take the context for the trace context.
+    - Message handlers of managers take the context with the consumer span.
+    - `api.Client.Request()`, `api.GetUser()` and `api.UpdateUser()` take the context.
+    - `api.Client.Request()` returns `*api.Oauth2Error` for errors of the OAuth2 token API.
+    - `mq.Options.Prefetch` is also the MQTT receive maximum. Managers with different prefetch values use different MQTT connections.
+- Update dependencies. The minimum Go version is 1.26.0 for general-mq and 1.26.10 for sdk.
+- **CI**: Run brokers with the test certificate for TLS tests, and build with the minimum Go version of `go.mod`.
+
+### Fixed
+
+- **general-mq**: Hide passwords of URIs in errors.
+- **sdk**:
+  - Sending functions of managers return errors for messages that are too large.
+  - The authentication middleware aborts requests on errors, and rejects multiple `Authorization` headers.
+  - Tests use PKCE to get tokens from sylvia-iot-core v0.5.
+
 ## 0.1.13 - 2026-11-13
 
 ### Changed

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"time"
@@ -16,7 +17,7 @@ type GetUserResData struct {
 	VerifiedAt time.Time // may be zero time
 	Roles      map[string]bool
 	Name       string
-	Info       map[string]interface{}
+	Info       map[string]any
 }
 
 type PatchUserReqData struct {
@@ -27,7 +28,7 @@ type PatchUserReqData struct {
 	// `Note`: `nil` will not change setting. Empty string overwrite the original setting.
 	Name *string `json:"name,omitempty"`
 	// `nil` will not change the original setting.
-	Info map[string]interface{} `json:"info,omitempty"`
+	Info map[string]any `json:"info,omitempty"`
 }
 
 type userGetRes struct {
@@ -35,14 +36,14 @@ type userGetRes struct {
 }
 
 type userGetResData struct {
-	UserID     string                 `json:"userId"`
-	Account    string                 `json:"account"`
-	CreatedAt  string                 `json:"createdAt"`
-	ModifiedAt string                 `json:"modifiedAt"`
-	VerifiedAt string                 `json:"verifiedAt"`
-	Roles      map[string]bool        `json:"roles"`
-	Name       string                 `json:"name"`
-	Info       map[string]interface{} `json:"info"`
+	UserID     string          `json:"userId"`
+	Account    string          `json:"account"`
+	CreatedAt  string          `json:"createdAt"`
+	ModifiedAt string          `json:"modifiedAt"`
+	VerifiedAt string          `json:"verifiedAt"`
+	Roles      map[string]bool `json:"roles"`
+	Name       string          `json:"name"`
+	Info       map[string]any  `json:"info"`
 }
 
 type userPatchReq struct {
@@ -50,8 +51,8 @@ type userPatchReq struct {
 }
 
 // `GET /coremgr/api/v1/user`
-func GetUser(c *Client) (*GetUserResData, *ApiError) {
-	statusCode, body, err := c.Request(http.MethodGet, "/api/v1/user", nil)
+func GetUser(ctx context.Context, c *Client) (*GetUserResData, *ApiError) {
+	statusCode, body, err := c.Request(ctx, http.MethodGet, "/api/v1/user", nil)
 	if err != nil {
 		return nil, &ApiError{
 			Code:    constants.ErrRsc.String(),
@@ -112,7 +113,7 @@ func GetUser(c *Client) (*GetUserResData, *ApiError) {
 }
 
 // `PATCH /coremgr/api/v1/user`
-func UpdateUser(c *Client, data PatchUserReqData) *ApiError {
+func UpdateUser(ctx context.Context, c *Client, data PatchUserReqData) *ApiError {
 	bodyBytes, err := json.Marshal(userPatchReq{Data: data})
 	if err != nil {
 		return &ApiError{
@@ -121,7 +122,7 @@ func UpdateUser(c *Client, data PatchUserReqData) *ApiError {
 		}
 	}
 
-	statusCode, body, err := c.Request(http.MethodPatch, "/api/v1/user", bodyBytes)
+	statusCode, body, err := c.Request(ctx, http.MethodPatch, "/api/v1/user", bodyBytes)
 	if err != nil {
 		return &ApiError{
 			Code:    constants.ErrRsc.String(),

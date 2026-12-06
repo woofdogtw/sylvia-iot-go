@@ -9,7 +9,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/woofdogtw/sylvia-iot-go/sdk/api"
 	"github.com/woofdogtw/sylvia-iot-go/sdk/constants"
+	"github.com/woofdogtw/sylvia-iot-go/sdk/internal/otelutil"
 )
 
 // The information contains `GetTokenInfoData` and access token.
@@ -39,68 +41,77 @@ const (
 )
 
 // Generate the Gin authentication middleware.
-func AuthMiddleware(authUri string) func(*gin.Context) {
-	return func(c *gin.Context) {
-		token := c.GetHeader("Authorization")
-		token = strings.TrimSpace(token)
-		if len(token) < 8 || strings.ToLower(token[:7]) != "bearer " {
-			c.JSON(http.StatusBadRequest, gin.H{
-				"code":    constants.ErrParam.String(),
-				"message": "not bearer token",
-			})
-			return
-		}
+//   - `authUri` is the token information API of `sylvia-iot-auth`, such as
+//     `http://localhost:1080/auth/api/v1/auth/tokeninfo`.
+//   - `client` is the HTTP client to request the API. Use `nil` for the client of
+//     `api.NewHTTPClient()` with default options.
+//
+// The trace context of the request context is injected into headers of the API request.
+func AuthMiddleware(authUri string, client *http.Client) func(*gin.Context) {
+	if client == nil {
+		client = api.NewHTTPClient(api.HTTPClientOptions{})
+	}
 
-		req, err := http.NewRequest(http.MethodGet, authUri, nil)
-		if err != nil {
-			c.JSON(http.StatusServiceUnavailable, gin.H{
-				"code":    constants.ErrRsc.String(),
-				"message": err.Error(),
-			})
+	return func(c *gin.Context) {
+		values := c.Request.Header.Values("Authorization")
+		if len(values) > 1 {
+			abortJSON(c, http.StatusBadRequest, constants.ErrParam,
+				"invalid multiple Authorization header")
 			return
 		}
-		req.Header.Set("Authorization", "Bearer "+token[7:])
-		client := http.Client{}
+		token := ""
+		if len(values) == 1 {
+			token = strings.TrimSpace(values[0])
+		}
+		if len(token) < 8 || strings.ToLower(token[:7]) != "bearer " {
+			abortJSON(c, http.StatusBadRequest, constants.ErrParam, "not bearer token")
+			return
+		}
+		token = strings.TrimSpace(token[7:])
+
+		req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodGet, authUri, nil)
+		if err != nil {
+			abortJSON(c, http.StatusServiceUnavailable, constants.ErrRsc, err.Error())
+			return
+		}
+		otelutil.InjectHTTP(req)
+		req.Header.Set("Authorization", "Bearer "+token)
 		res, err := client.Do(req)
 		if err != nil {
-			c.JSON(http.StatusServiceUnavailable, gin.H{
-				"code":    constants.ErrRsc.String(),
-				"message": err.Error(),
-			})
+			abortJSON(c, http.StatusServiceUnavailable, constants.ErrRsc, err.Error())
 			return
 		}
 		defer res.Body.Close()
 		body, err := io.ReadAll(res.Body)
 		if err != nil {
-			c.JSON(http.StatusServiceUnavailable, gin.H{
-				"code":    constants.ErrRsc.String(),
-				"message": err.Error(),
-			})
+			abortJSON(c, http.StatusServiceUnavailable, constants.ErrRsc, err.Error())
 			return
 		}
 		if res.StatusCode == http.StatusUnauthorized {
-			c.JSON(http.StatusUnauthorized, gin.H{"code": constants.ErrAuth.String()})
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"code": constants.ErrAuth.String()})
 			return
 		} else if res.StatusCode != http.StatusOK {
-			c.JSON(http.StatusServiceUnavailable, gin.H{
-				"code":    constants.ErrIntMsg.String(),
-				"message": fmt.Sprintf("auth error with status code %d", res.StatusCode),
-			})
+			abortJSON(c, http.StatusServiceUnavailable, constants.ErrIntMsg,
+				fmt.Sprintf("auth error with status code %d", res.StatusCode))
 			return
 		}
 		var tokenInfo GetTokenInfo
-		err = json.Unmarshal(body, &tokenInfo)
-		if err != nil {
-			c.JSON(http.StatusServiceUnavailable, gin.H{
-				"code":    constants.ErrIntMsg.String(),
-				"message": err.Error(),
-			})
+		if err = json.Unmarshal(body, &tokenInfo); err != nil {
+			abortJSON(c, http.StatusServiceUnavailable, constants.ErrIntMsg, err.Error())
 			return
 		}
 		c.Set(TokenInfoKey, &FullTokenInfo{
-			Token: token[7:],
+			Token: token,
 			Info:  tokenInfo.Data,
 		})
 		c.Next()
 	}
+}
+
+// To abort the request with the error response.
+func abortJSON(c *gin.Context, status int, code constants.ErrResp, message string) {
+	c.AbortWithStatusJSON(status, gin.H{
+		"code":    code.String(),
+		"message": message,
+	})
 }

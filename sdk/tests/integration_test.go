@@ -11,6 +11,7 @@ import (
 	"github.com/woofdogtw/sylvia-iot-go/sdk/tests/constants"
 	"github.com/woofdogtw/sylvia-iot-go/sdk/tests/middlewares"
 	"github.com/woofdogtw/sylvia-iot-go/sdk/tests/mq"
+	"github.com/woofdogtw/sylvia-iot-go/sdk/tests/telemetry"
 )
 
 func TestIntegration(t *testing.T) {
@@ -20,6 +21,7 @@ func TestIntegration(t *testing.T) {
 		Describe("middlewares", middlewares.Suite())
 		Describe("mq", mq.Suite(mq.EngineRabbitMQ))
 		Describe("mq", mq.Suite(mq.EngineEMQX))
+		Describe("telemetry", telemetry.Suite())
 	})
 
 	RegisterFailHandler(Fail)

@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"net/http"
 
 	. "github.com/onsi/gomega"
@@ -38,12 +40,12 @@ func testHttpReq() {
 	Expect(err).ShouldNot(HaveOccurred())
 	Expect(client).ShouldNot(BeNil())
 
-	statusCode, _, err := client.Request(http.MethodGet, "/api/v1/user", nil)
+	statusCode, _, err := client.Request(context.Background(), http.MethodGet, "/api/v1/user", nil)
 	Expect(err).ShouldNot(HaveOccurred())
 	Expect(statusCode).Should(Equal(http.StatusOK))
 
 	// Request twice to use in memory token.
-	statusCode, _, err = client.Request(http.MethodGet, "/api/v1/user", nil)
+	statusCode, _, err = client.Request(context.Background(), http.MethodGet, "/api/v1/user", nil)
 	Expect(err).ShouldNot(HaveOccurred())
 	Expect(statusCode).Should(Equal(http.StatusOK))
 }
@@ -58,7 +60,7 @@ func testHttpReqErr() {
 	client, err := api.NewClient(opts)
 	Expect(err).ShouldNot(HaveOccurred())
 	Expect(client).ShouldNot(BeNil())
-	_, _, err = client.Request(http.MethodGet, "/api/v1/user", nil)
+	_, _, err = client.Request(context.Background(), http.MethodGet, "/api/v1/user", nil)
 	Expect(err).Should(HaveOccurred())
 
 	opts = api.ClientOptions{
@@ -70,7 +72,7 @@ func testHttpReqErr() {
 	client, err = api.NewClient(opts)
 	Expect(err).ShouldNot(HaveOccurred())
 	Expect(client).ShouldNot(BeNil())
-	_, _, err = client.Request(http.MethodGet, "/api/v1/user", nil)
+	_, _, err = client.Request(context.Background(), http.MethodGet, "/api/v1/user", nil)
 	Expect(err).Should(HaveOccurred())
 
 	opts = api.ClientOptions{
@@ -82,7 +84,7 @@ func testHttpReqErr() {
 	client, err = api.NewClient(opts)
 	Expect(err).ShouldNot(HaveOccurred())
 	Expect(client).ShouldNot(BeNil())
-	_, _, err = client.Request(http.MethodGet, "/api/v1/user", nil)
+	_, _, err = client.Request(context.Background(), http.MethodGet, "/api/v1/user", nil)
 	Expect(err).Should(HaveOccurred())
 
 	opts = api.ClientOptions{
@@ -94,7 +96,7 @@ func testHttpReqErr() {
 	client, err = api.NewClient(opts)
 	Expect(err).ShouldNot(HaveOccurred())
 	Expect(client).ShouldNot(BeNil())
-	_, _, err = client.Request(http.MethodGet, "/api/v1/user", nil)
+	_, _, err = client.Request(context.Background(), http.MethodGet, "/api/v1/user", nil)
 	Expect(err).Should(HaveOccurred())
 
 	opts = api.ClientOptions{
@@ -106,7 +108,9 @@ func testHttpReqErr() {
 	client, err = api.NewClient(opts)
 	Expect(err).ShouldNot(HaveOccurred())
 	Expect(client).ShouldNot(BeNil())
-	statusCode, _, err := client.Request(http.MethodGet, "/api/v1/user", nil)
-	Expect(err).ShouldNot(HaveOccurred())
-	Expect(statusCode).ShouldNot(Equal(http.StatusOK))
+	_, _, err = client.Request(context.Background(), http.MethodGet, "/api/v1/user", nil)
+	var oauth2Err *api.Oauth2Error
+	Expect(errors.As(err, &oauth2Err)).Should(BeTrue())
+	Expect(oauth2Err.ErrorCode).ShouldNot(BeEmpty())
+	Expect(oauth2Err.Error()).Should(ContainSubstring(oauth2Err.ErrorCode))
 }
