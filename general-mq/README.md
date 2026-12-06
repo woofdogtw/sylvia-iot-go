@@ -10,7 +10,7 @@
 General purposed interfaces for message queues. Now we provide the following implementations:
 
 - AMQP 0-9-1
-- MQTT
+- MQTT 5 (the broker MUST support MQTT 5)
 
 By using these classes, you can configure queues with the following properties:
 
@@ -22,6 +22,14 @@ By using these classes, you can configure queues with the following properties:
 - MQTT uses **shared queues** to implement unicast.
 - AMQP uses **confirm channels** to implement reliable publish, and MQTT uses **QoS 1** to
   implement reliable publish/subscribe.
+- The reliable `SendMsg()` waits for the AMQP publisher confirm or the MQTT PUBACK. Unicast
+  messages that cannot be routed to a receiver return `Unroutable`.
+- Receivers **MUST** call `Ack()` or `Nack()` for every message. The broker stops sending
+  messages after reaching the AMQP `Prefetch` or the MQTT `ReceiveMaximum` of unacknowledged
+  messages.
+- Errors are `GmqError` values. Use `errors.Is()` to check them.
+- Use `ConnectAsync()` to wait for the connected status, or `SubscribeStatus()` and
+  `SubscribeErrors()` to watch status changes and errors.
 
 # Relationships of Connections and Queues
 
@@ -46,12 +54,22 @@ For the special case that a program acts both the sender and the receiver using 
 # Test
 
 Please prepare a [RabbitMQ](https://www.rabbitmq.com/) broker and a [EMQX](https://emqx.io/)
-broker at **localhost** for testing.
+broker at **localhost** with the management APIs and the TLS listeners using the test certificate
+for testing.
 
-- To install using Docker:
+- To install using Docker in the root directory of this repository:
 
-      $ docker run --rm --name rabbitmq -d -p 5672:5672 rabbitmq:management-alpine
-      $ docker run --rm --name emqx -d -p 1883:1883 emqx/emqx
+      $ docker run --rm --name rabbitmq -d \
+          -p 5671:5671 -p 5672:5672 -p 15672:15672 \
+          -v "$(pwd)/.github/workflows/files/certs":/conf/certs:ro \
+          -v "$(pwd)/.github/workflows/files/rabbitmq-tls.conf":/etc/rabbitmq/conf.d/20-tls.conf:ro \
+          rabbitmq:management-alpine
+      $ docker run --rm --name emqx -d \
+          -p 1883:1883 -p 8883:8883 -p 18083:18083 \
+          -e EMQX_LISTENERS__SSL__DEFAULT__SSL_OPTIONS__CERTFILE=/conf/certs/server.crt \
+          -e EMQX_LISTENERS__SSL__DEFAULT__SSL_OPTIONS__KEYFILE=/conf/certs/server.key \
+          -v "$(pwd)/.github/workflows/files/certs":/conf/certs:ro \
+          emqx/emqx
 
 Then run the test:
 

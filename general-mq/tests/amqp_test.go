@@ -12,20 +12,29 @@ import (
 func amqpSuite() {
 	Describe("AmqpConnection", func() {
 		It("NewAmqpConnection() with default", amqpNewConnDefault)
+		It("NewAmqpConnection() with zero", amqpNewConnZero)
 		It("NewAmqpConnection() with wrong options", amqpNewConnWrongOpts)
+		It("NewAmqpConnection() with wrong URIs", amqpNewConnWrongURI)
 
 		It("Status()", amqpConnProperties)
 
 		It("Connect() without handler", amqpConnConnectNoHandler)
 		It("Connect() with handler", amqpConnConnectWithHandler)
 		It("Connect() after Connect()", amqpConnConnectAfterConnect)
+		It("Connect() with timeout", amqpConnConnectTimeout)
+		It("Connect() with reconnect", amqpConnConnectReconnect)
+		It("Connect() with IPv6", amqpConnConnectIPv6)
+		It("Connect() with TLS", amqpConnConnectTLS)
+		It("ConnectAsync()", amqpConnConnectAsync)
+		It("ConnectAsync() with errors, timeout and context", amqpConnConnectAsyncError)
+		It("SubscribeStatus()", amqpConnSubscribeStatus)
 
 		It("RemoveHandler()", amqpConnRemoveHandler)
 
 		It("Close()", amqpConnClose)
 		It("Close() after Close()", amqpConnCloseAfterClose)
 
-		caseCount := 9
+		caseCount := 18
 		clearDone := false
 		AfterEach(func() {
 			clearState()
@@ -55,7 +64,11 @@ func amqpSuite() {
 
 		It("SendMsg() with error conditions", amqpQueueSendError)
 
-		caseCount := 10
+		It("Connect() with declare errors", amqpQueueDeclareError)
+		It("ConnectAsync()", amqpQueueConnectAsync)
+		It("SubscribeStatus() for closing by the broker", amqpQueueStatusClosedByBroker)
+
+		caseCount := 13
 		clearDone := false
 		AfterEach(func() {
 			clearState()
@@ -83,7 +96,11 @@ func amqpSuite() {
 		It("persistent", amqpScenarioDataPersistent)
 		It("nack", amqpScenarioDataNack)
 
-		caseCount := 9
+		It("content type", amqpScenarioDataContentType)
+		It("publisher confirms", amqpScenarioDataConfirm)
+		It("publisher confirms with closed channel", amqpScenarioDataConfirmClosed)
+
+		caseCount := 12
 		clearDone := false
 		AfterEach(func() {
 			clearState()

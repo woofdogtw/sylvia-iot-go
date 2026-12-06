@@ -1,9 +1,12 @@
 package gmq
 
 import (
-	"fmt"
+	"context"
+	"crypto/tls"
+	"errors"
 	"maps"
-	"net/url"
+	"net"
+	"os"
 	"sync"
 	"time"
 
@@ -16,17 +19,19 @@ type AmqpConnection struct {
 	// Options of the connection.
 	opts amqpInnerOptions
 	// Connection status.
-	status Status
-	// Connection status mutex for changing `status`, `conn` and `evChannel`.
-	statusMutex sync.RWMutex
+	status *statusCell
+	// The connection errors.
+	errors *errorBroadcaster
+	// Mutex for `conn` and `stop`.
+	mutex sync.Mutex
 	// Hold the connection instance.
 	conn *amqp.Connection
+	// Closed to stop the event loop. `nil` if the event loop is not running.
+	stop chan struct{}
 	// Event handlers.
 	handlers map[string]ConnectionHandler
 	// Handler mutex.
 	handlersMutex sync.RWMutex
-	// The event loop channel.
-	evChannel chan Status
 }
 
 // The connection options.
@@ -43,19 +48,29 @@ type AmqpConnectionOptions struct {
 	//
 	// Default or zero value is `1000`.
 	ReconnectMS uint64
+	// TLS configuration for `amqps`. Use `nil` for the default configuration.
+	TLSConfig *tls.Config
 }
 
 // The validated options for management.
 type amqpInnerOptions struct {
-	// The host URI with format `amqp|amqps://username:password@host:port`.
-	host string
-	// The virtual host.
-	vhost string
-	// Connection timeout in milliseconds.
+	// The connection URI.
+	uri string
+	// Connection timeout.
 	connectTimeout time.Duration
-	// Time in milliseconds from disconnection to reconnection.
+	// Time from disconnection to reconnection.
 	reconnect time.Duration
+	// TLS configuration.
+	tlsConfig *tls.Config
 }
+
+// Default values.
+const (
+	// Default connect timeout in milliseconds.
+	defConnTimeoutMS = 3000
+	// Default reconnect time in milliseconds.
+	defReconnTimeMS = 1000
+)
 
 var _ GmqConnection = (*AmqpConnection)(nil)
 
@@ -64,35 +79,42 @@ func NewAmqpConnection(opts AmqpConnectionOptions) (*AmqpConnection, error) {
 	if opts.URI == "" {
 		opts.URI = "amqp://localhost"
 	}
-	uri, err := amqp.ParseURI(opts.URI)
-	if err != nil {
+	if _, err := parseURL(opts.URI); err != nil {
+		return nil, err
+	}
+	if _, err := amqp.ParseURI(opts.URI); err != nil {
 		return nil, err
 	}
 	if opts.ConnectTimeoutMS == 0 {
-		opts.ConnectTimeoutMS = 3000
+		opts.ConnectTimeoutMS = defConnTimeoutMS
 	}
 	if opts.ReconnectMS == 0 {
-		opts.ReconnectMS = 1000
+		opts.ReconnectMS = defReconnTimeMS
 	}
 
 	return &AmqpConnection{
 		opts: amqpInnerOptions{
-			host: fmt.Sprintf("%s://%s:%s@%s:%d",
-				uri.Scheme, url.QueryEscape(uri.Username), url.QueryEscape(uri.Password),
-				uri.Host, uri.Port),
-			vhost:          uri.Vhost,
-			connectTimeout: (time.Duration(opts.ConnectTimeoutMS) * time.Millisecond),
-			reconnect:      (time.Duration(opts.ReconnectMS) * time.Millisecond),
+			uri:            opts.URI,
+			connectTimeout: time.Duration(opts.ConnectTimeoutMS) * time.Millisecond,
+			reconnect:      time.Duration(opts.ReconnectMS) * time.Millisecond,
+			tlsConfig:      opts.TLSConfig,
 		},
-		status:   Closed,
+		status:   newStatusCell(Closed),
+		errors:   newErrorBroadcaster(),
 		handlers: map[string]ConnectionHandler{},
 	}, nil
 }
 
 func (c *AmqpConnection) Status() Status {
-	c.statusMutex.RLock()
-	defer c.statusMutex.RUnlock()
-	return c.status
+	return c.status.get()
+}
+
+func (c *AmqpConnection) SubscribeStatus() (<-chan Status, func()) {
+	return c.status.subscribe()
+}
+
+func (c *AmqpConnection) SubscribeErrors() (<-chan error, func()) {
+	return c.errors.subscribe()
 }
 
 func (c *AmqpConnection) AddHandler(handler ConnectionHandler) string {
@@ -110,142 +132,148 @@ func (c *AmqpConnection) RemoveHandler(id string) {
 }
 
 func (c *AmqpConnection) Connect() error {
-	c.statusMutex.Lock()
-	if c.evChannel != nil {
-		c.statusMutex.Unlock()
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+	if c.stop != nil {
 		return nil
 	}
-	c.status = Connecting
-	c.evChannel = createAmqpConnectionEventLoop(c)
-	c.statusMutex.Unlock()
-
-	c.evChannel <- Connecting
+	c.stop = make(chan struct{})
+	c.status.set(Connecting)
+	go c.eventLoop(c.stop)
 	return nil
 }
 
-func (c *AmqpConnection) Close() error {
-	var conn *amqp.Connection
-	var err error
+func (c *AmqpConnection) ConnectAsync(ctx context.Context, timeout time.Duration) error {
+	return connectAndWait(ctx, timeout, c.status, c.errors, c.Connect)
+}
 
-	c.statusMutex.Lock()
-	if c.evChannel == nil {
-		c.statusMutex.Unlock()
+func (c *AmqpConnection) Close() error {
+	c.mutex.Lock()
+	if c.stop == nil {
+		c.mutex.Unlock()
 		return nil
 	}
-	c.status = Closing
-	c.evChannel <- Closing
-	c.evChannel = nil
-	conn = c.conn
+	close(c.stop)
+	c.stop = nil
+	c.status.set(Closing)
+	conn := c.conn
 	c.conn = nil
-	c.statusMutex.Unlock()
+	c.mutex.Unlock()
 
+	var err error
 	if conn != nil {
-		err = conn.Close()
+		if err = conn.Close(); errors.Is(err, amqp.ErrClosed) {
+			err = nil
+		}
 	}
 
-	c.setStatus(Closed)
-
-	for id, handler := range c.cloneHandlers() {
-		go handler.OnStatus(id, c, Closed)
-	}
-
+	c.status.set(Closed)
+	c.notifyStatus(Closed)
 	return err
 }
 
 // To get the raw AMQP connection instance for channel declaration.
 func (c *AmqpConnection) getRawConnection() *amqp.Connection {
-	c.statusMutex.RLock()
-	defer c.statusMutex.RUnlock()
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
 	return c.conn
 }
 
-// Set status with mutex.
-func (c *AmqpConnection) setStatus(status Status) {
-	c.statusMutex.Lock()
-	c.status = status
-	c.statusMutex.Unlock()
-}
-
-// Clone handlers under lock for safe iteration.
-func (c *AmqpConnection) cloneHandlers() map[string]ConnectionHandler {
+// To notify the status to all handlers.
+func (c *AmqpConnection) notifyStatus(status Status) {
 	c.handlersMutex.RLock()
-	defer c.handlersMutex.RUnlock()
+	handlers := maps.Clone(c.handlers)
+	c.handlersMutex.RUnlock()
 
-	copied := make(map[string]ConnectionHandler, len(c.handlers))
-	maps.Copy(copied, c.handlers)
-	return copied
+	for id, handler := range handlers {
+		go handler.OnStatus(id, c, status)
+	}
 }
 
-func createAmqpConnectionEventLoop(c *AmqpConnection) chan Status {
-	ch := make(chan Status, 2)
-
-	go func() {
-		var connChannel chan *amqp.Error
-		for {
-			switch <-ch {
-			case Closed, Closing:
-				return
-			case Connecting:
-				config := amqp.Config{
-					Vhost: c.opts.vhost,
-					Dial:  amqp.DefaultDial(c.opts.connectTimeout),
-				}
-				conn, err := amqp.DialConfig(c.opts.host, config)
-				if err != nil {
-					time.Sleep(c.opts.reconnect)
-					ch <- Connecting
-					continue
-				}
-				c.statusMutex.Lock()
-				if c.status == Closed || c.status == Closing {
-					c.statusMutex.Unlock()
-					return
-				}
-				c.status = Connected
-				c.conn = conn
-				c.statusMutex.Unlock()
-
-				connChannel = conn.NotifyClose(make(chan *amqp.Error, 1))
-
-				for id, handler := range c.cloneHandlers() {
-					go handler.OnStatus(id, c, Connected)
-				}
-				ch <- Connected
-			case Connected:
-				<-connChannel
-				c.statusMutex.Lock()
-				if c.status == Closed || c.status == Closing {
-					c.statusMutex.Unlock()
-					return
-				}
-				c.status = Connecting
-				conn := c.conn
-				c.conn = nil
-				c.statusMutex.Unlock()
-
-				for id, handler := range c.cloneHandlers() {
-					go handler.OnStatus(id, c, Connecting)
-				}
-				if conn != nil {
-					_ = conn.Close()
-				}
-				ch <- Connecting
-			case Disconnected:
-				c.statusMutex.Lock()
-				if c.status == Closed || c.status == Closing {
-					c.statusMutex.Unlock()
-					return
-				}
-				c.status = Connecting
-				c.statusMutex.Unlock()
-
-				for id, handler := range c.cloneHandlers() {
-					go handler.OnStatus(id, c, Connecting)
-				}
-				ch <- Connecting
-			}
+// The event loop to manage and monitor the connection instance.
+func (c *AmqpConnection) eventLoop(stop <-chan struct{}) {
+	for {
+		select {
+		case <-stop:
+			return
+		default:
 		}
-	}()
 
-	return ch
+		conn, err := c.dial()
+		if err != nil {
+			if notClosing(c.status.get()) {
+				c.errors.send(err)
+			}
+			if !sleepOrStop(c.opts.reconnect, stop) {
+				return
+			}
+			continue
+		}
+
+		// Keep the connection before notifying the status for queues to open channels.
+		c.mutex.Lock()
+		select {
+		case <-stop:
+			c.mutex.Unlock()
+			_ = conn.Close()
+			return
+		default:
+		}
+		c.conn = conn
+		closed := conn.NotifyClose(make(chan *amqp.Error, 1))
+		c.mutex.Unlock()
+		if !c.status.setIf(Connected, notClosing) {
+			return
+		}
+		c.notifyStatus(Connected)
+
+		select {
+		case <-stop:
+			return
+		case <-closed:
+		}
+
+		if !c.status.setIf(Disconnected, notClosing) {
+			return
+		}
+		c.mutex.Lock()
+		if c.conn == conn {
+			c.conn = nil
+		}
+		c.mutex.Unlock()
+		_ = conn.Close()
+		c.notifyStatus(Disconnected)
+
+		if !sleepOrStop(c.opts.reconnect, stop) {
+			return
+		}
+		if !c.status.setIf(Connecting, notClosing) {
+			return
+		}
+		c.notifyStatus(Connecting)
+	}
+}
+
+// To dial the connection.
+func (c *AmqpConnection) dial() (*amqp.Connection, error) {
+	config := amqp.Config{
+		Dial: amqp.DefaultDial(c.opts.connectTimeout),
+	}
+	if c.opts.tlsConfig != nil {
+		// amqp091-go sets `ServerName` of the configuration, so do not change the user's one.
+		config.TLSClientConfig = c.opts.tlsConfig.Clone()
+	}
+	start := time.Now()
+	conn, err := amqp.DialConfig(c.opts.uri, config)
+	if err != nil {
+		// amqp091-go wraps the handshake timeout as `*amqp.Error` without the original error, so
+		// also check the elapsed time.
+		var netErr net.Error
+		if errors.Is(err, os.ErrDeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) ||
+			time.Since(start) >= c.opts.connectTimeout {
+			return nil, ConnectTimeout
+		}
+		return nil, err
+	}
+	return conn, nil
 }

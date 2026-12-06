@@ -1,24 +1,32 @@
 package gmq
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
-	mqtt "github.com/eclipse/paho.mqtt.golang"
+	"github.com/eclipse/paho.golang/paho"
 )
 
 // Manages a MQTT queue.
 type MqttQueue struct {
 	// Options of the queue.
 	opts MqttQueueOptions
+	// The topic of the queue.
+	topic string
 	// The associated `MqttConnection`. Cannot be nil.
 	conn *MqttConnection
 	// Queue status.
-	status Status
-	// Queue status mutex for changing `status` and `evChannel`.
-	statusMutex sync.RWMutex
+	status *statusCell
+	// The queue errors.
+	errors *errorBroadcaster
+	// Mutex for `stop`.
+	mutex sync.Mutex
+	// Closed to stop the event loop. `nil` if the event loop is not running.
+	stop chan struct{}
 	// The event handler.
 	handler QueueEventHandler
 	// Handler mutex.
@@ -27,19 +35,17 @@ type MqttQueue struct {
 	msgHandler QueueMessageHandler
 	// Message handler mutex.
 	msgHandlerMutex sync.RWMutex
-	// The event loop channel.
-	evChannel chan Status
 }
 
 // The queue options.
 type MqttQueueOptions struct {
 	// The queue name that is used to map a MQTT topic.
 	//
-	// The pattern is `^[a-z0-9_-]+([\\.]{1}[a-z0-9_-]+)*$`.
+	// The pattern is `QueueNamePattern`.
 	Name string
 	// `true` for the receiver and `false` for the sender.
 	IsRecv bool
-	// Reliable by selecting the confirm channel (for publish).
+	// Reliable by using QoS 1. `SendMsg()` waits for the PUBACK.
 	Reliable bool
 	// `true` for broadcast and `false` for unicast.
 	//
@@ -51,19 +57,33 @@ type MqttQueueOptions struct {
 	ReconnectMS uint64
 	// Used for `broadcast=false`.
 	SharedPrefix string
+	// Time in milliseconds to wait for the PUBACK of a reliable sender.
+	//
+	// Default or zero value is `10000`.
+	ConfirmTimeoutMS uint64
 }
 
-type mqttQueuePacketHandler struct {
-	queue *MqttQueue
-}
-
+// The MQTT `Message` implementation.
 type mqttMessage struct {
-	rawMessage mqtt.Message
+	// The client that receives the packet to send the acknowledgement.
+	client *paho.Client
+	// Hold the Publish packet.
+	packet *paho.Publish
+	// The packet has been acknowledged.
+	acked atomic.Bool
 }
+
+// MQTT reason codes.
+const (
+	// The PUBACK reason code of no matching subscribers.
+	mqttNoMatchingSubscribers = 0x10
+	// The minimum reason code of failures.
+	mqttFailure = 0x80
+)
 
 var _ GmqQueue = (*MqttQueue)(nil)
 var _ Message = (*mqttMessage)(nil)
-var _ mqttPacketHandler = (*mqttQueuePacketHandler)(nil)
+var _ mqttPacketHandler = (*MqttQueue)(nil)
 
 // Create a queue instance.
 func NewMqttQueue(opts MqttQueueOptions, conn *MqttConnection) (*MqttQueue, error) {
@@ -72,16 +92,25 @@ func NewMqttQueue(opts MqttQueueOptions, conn *MqttConnection) (*MqttQueue, erro
 	} else if opts.Name == "" {
 		return nil, errors.New("queue name cannot be empty")
 	} else if !nameValidate(opts.Name) {
-		return nil, fmt.Errorf("queue name %s is not match %s", opts.Name, queueNamePattern)
+		return nil, fmt.Errorf("queue name %s is not match %s", opts.Name, QueueNamePattern)
 	}
 	if opts.ReconnectMS == 0 {
-		opts.ReconnectMS = 1000
+		opts.ReconnectMS = defReconnTimeMS
+	}
+	if opts.ConfirmTimeoutMS == 0 {
+		opts.ConfirmTimeoutMS = defConfirmTimeoutMS
 	}
 
+	topic := opts.Name
+	if opts.IsRecv && !opts.Broadcast && opts.SharedPrefix != "" {
+		topic = opts.SharedPrefix + opts.Name
+	}
 	return &MqttQueue{
 		opts:   opts,
+		topic:  topic,
 		conn:   conn,
-		status: Closed,
+		status: newStatusCell(Closed),
+		errors: newErrorBroadcaster(),
 	}, nil
 }
 
@@ -94,9 +123,15 @@ func (q *MqttQueue) IsRecv() bool {
 }
 
 func (q *MqttQueue) Status() Status {
-	q.statusMutex.RLock()
-	defer q.statusMutex.RUnlock()
-	return q.status
+	return q.status.get()
+}
+
+func (q *MqttQueue) SubscribeStatus() (<-chan Status, func()) {
+	return q.status.subscribe()
+}
+
+func (q *MqttQueue) SubscribeErrors() (<-chan error, func()) {
+	return q.errors.subscribe()
 }
 
 func (q *MqttQueue) SetHandler(handler QueueEventHandler) {
@@ -117,75 +152,109 @@ func (q *MqttQueue) SetMsgHandler(handler QueueMessageHandler) error {
 
 func (q *MqttQueue) Connect() error {
 	if q.opts.IsRecv && q.getMsgHandler() == nil {
-		return fmt.Errorf("%s", NoMsgHandler)
+		return NoMsgHandler
 	}
 
-	q.statusMutex.Lock()
-	if q.evChannel != nil {
-		q.statusMutex.Unlock()
+	q.mutex.Lock()
+	defer q.mutex.Unlock()
+	if q.stop != nil {
 		return nil
 	}
-	q.status = Connecting
-	q.evChannel = createMqttQueueEventLoop(q)
-	q.statusMutex.Unlock()
-
-	q.evChannel <- Connecting
+	q.stop = make(chan struct{})
+	q.status.set(Connecting)
+	go q.eventLoop(q.stop)
 	return nil
 }
 
-func (q *MqttQueue) Close() error {
-	var err error
+func (q *MqttQueue) ConnectAsync(ctx context.Context, timeout time.Duration) error {
+	return connectAndWait(ctx, timeout, q.status, q.errors, q.Connect)
+}
 
-	q.statusMutex.Lock()
-	if q.evChannel == nil {
-		q.statusMutex.Unlock()
+func (q *MqttQueue) Close() error {
+	q.mutex.Lock()
+	if q.stop == nil {
+		q.mutex.Unlock()
 		return nil
 	}
-	q.status = Closing
-	q.evChannel <- Closing
-	q.evChannel = nil
-	q.statusMutex.Unlock()
+	close(q.stop)
+	q.stop = nil
+	q.status.set(Closing)
+	q.mutex.Unlock()
 
-	q.conn.removePacketHandler(q.opts.Name)
-
-	q.setStatus(Closed)
-
-	handler := q.getHandler()
-	if handler != nil {
-		go handler.OnStatus(q, Closed)
+	var err error
+	if q.opts.IsRecv {
+		q.conn.removePacketHandler(q.opts.Name)
+		if client := q.conn.getRawConnection(); client != nil && !mqttClientDone(client) {
+			ctx, cancel := context.WithTimeout(context.Background(), q.conn.opts.connectTimeout)
+			_, err = client.Unsubscribe(ctx, &paho.Unsubscribe{Topics: []string{q.topic}})
+			cancel()
+		}
 	}
 
+	q.status.set(Closed)
+	q.notifyStatus(Closed)
 	return err
 }
 
-func (q *MqttQueue) SendMsg(payload []byte) error {
+func (q *MqttQueue) CheckMsgSize(payloadLen int, props MsgProps) error {
+	size := mqttPublishPacketSize(len(q.topic), mqttPropsLen(props), payloadLen, q.qos())
+	if size > int(q.conn.getMaxOutgoingSize()) {
+		return PacketTooLarge
+	}
+	return nil
+}
+
+func (q *MqttQueue) SendMsg(ctx context.Context, payload []byte, props MsgProps) error {
 	if q.opts.IsRecv {
-		return fmt.Errorf("%s", QueueIsReceiver)
-	} else if q.Status() != Connected {
-		return fmt.Errorf("%s", NotConnected)
+		return QueueIsReceiver
+	}
+	// The broker closes the connection for an oversized packet, and the messages pending in the
+	// connection will be lost.
+	if err := q.CheckMsgSize(len(payload), props); err != nil {
+		return err
+	} else if q.status.get() != Connected {
+		return NotConnected
+	}
+	client := q.conn.getRawConnection()
+	if client == nil {
+		return NotConnected
 	}
 
-	conn := q.conn.getRawConnection()
-	if conn == nil {
-		return fmt.Errorf("%s", NotConnected)
+	packet := &paho.Publish{QoS: q.qos(), Topic: q.topic, Payload: payload}
+	if props.ContentType != "" || len(props.Headers) > 0 {
+		packet.Properties = &paho.PublishProperties{ContentType: props.ContentType}
+		for _, h := range props.Headers {
+			packet.Properties.User.Add(h.Name, h.Value)
+		}
 	}
-	token := conn.Publish(q.opts.Name, q.qos(), false, payload)
-	if !token.WaitTimeout(time.Duration(q.opts.ReconnectMS) * time.Millisecond) {
-		return errors.New("publish queue timeout")
+	if !q.opts.Reliable {
+		_, err := client.Publish(ctx, packet)
+		return err
 	}
-	return token.Error()
-}
 
-// To get the associated connection status.
-func (q *MqttQueue) connStatus() Status {
-	return q.conn.Status()
-}
-
-// Set status with mutex.
-func (q *MqttQueue) setStatus(status Status) {
-	q.statusMutex.Lock()
-	q.status = status
-	q.statusMutex.Unlock()
+	confirmCtx, cancel := context.WithTimeout(ctx,
+		time.Duration(q.opts.ConfirmTimeoutMS)*time.Millisecond)
+	defer cancel()
+	resp, err := client.Publish(confirmCtx, packet)
+	switch {
+	case resp != nil && resp.ReasonCode >= mqttFailure:
+		return Nacked
+	case err == nil && resp != nil && resp.ReasonCode == mqttNoMatchingSubscribers:
+		// Broadcast messages without receivers are not errors.
+		if q.opts.Broadcast {
+			return nil
+		}
+		return Unroutable
+	case err == nil:
+		return nil
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case confirmCtx.Err() != nil:
+		return ConfirmTimeout
+	case errors.Is(err, paho.ErrInvalidArguments):
+		return err
+	}
+	return ConnectionLost
 }
 
 // Get handler with mutex.
@@ -202,12 +271,19 @@ func (q *MqttQueue) getMsgHandler() QueueMessageHandler {
 	return q.msgHandler
 }
 
-// To get the associated topic.
-func (q *MqttQueue) topic() string {
-	if !q.opts.Broadcast {
-		return q.opts.SharedPrefix + q.opts.Name
+// The error handling.
+func (q *MqttQueue) onError(err error) {
+	q.errors.send(err)
+	if handler := q.getHandler(); handler != nil {
+		go handler.OnError(q, err)
 	}
-	return q.opts.Name
+}
+
+// To notify the status to the handler.
+func (q *MqttQueue) notifyStatus(status Status) {
+	if handler := q.getHandler(); handler != nil {
+		go handler.OnStatus(q, status)
+	}
 }
 
 // To get the associated QoS.
@@ -218,74 +294,164 @@ func (q *MqttQueue) qos() byte {
 	return 0
 }
 
-func (m *mqttMessage) Payload() []byte {
-	return m.rawMessage.Payload()
+func (q *MqttQueue) onPublish(client *paho.Client, packet *paho.Publish) {
+	handler := q.getMsgHandler()
+	if handler == nil {
+		_ = client.Ack(packet)
+		return
+	}
+	go handler.OnMessage(q, &mqttMessage{client: client, packet: packet})
 }
 
-func (m *mqttMessage) Ack() error {
-	m.rawMessage.Ack()
-	return nil
-}
+// The event loop to manage and monitor the queue.
+func (q *MqttQueue) eventLoop(stop <-chan struct{}) {
+	reconnect := time.Duration(q.opts.ReconnectMS) * time.Millisecond
+	for {
+		if !waitStatus(q.conn.status, stop, func(s Status) bool { return s == Connected }) {
+			return
+		}
 
-func (m *mqttMessage) Nack() error {
-	m.rawMessage.Ack()
-	return nil
-}
+		if q.opts.IsRecv {
+			q.conn.addPacketHandler(q.opts.Name, q)
+			client := q.conn.getRawConnection()
+			if client == nil {
+				if !sleepOrStop(reconnect, stop) {
+					return
+				}
+				continue
+			}
+			if err := q.subscribe(client, stop); err != nil {
+				q.conn.removePacketHandler(q.opts.Name)
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				q.onError(err)
+				if !sleepOrStop(reconnect, stop) {
+					return
+				}
+				continue
+			}
+		}
 
-func (m *mqttQueuePacketHandler) OnPublish(msg mqtt.Message) {
-	handler := m.queue.getMsgHandler()
-	if handler != nil {
-		go handler.OnMessage(m.queue, &mqttMessage{rawMessage: msg})
+		if !q.status.setIf(Connected, notClosing) {
+			return
+		}
+		q.notifyStatus(Connected)
+
+		if !waitStatus(q.conn.status, stop, func(s Status) bool { return s != Connected }) {
+			return
+		}
+		if !q.status.setIf(Connecting, notClosing) {
+			return
+		}
+		q.notifyStatus(Connecting)
 	}
 }
 
-func createMqttQueueEventLoop(q *MqttQueue) chan Status {
-	ch := make(chan Status, 2)
-
+// To subscribe the topic and wait for the SUBACK.
+func (q *MqttQueue) subscribe(client *paho.Client, stop <-chan struct{}) error {
+	ctx, cancel := context.WithTimeout(context.Background(), q.conn.opts.connectTimeout)
+	defer cancel()
 	go func() {
-		for {
-			switch <-ch {
-			case Closed, Closing:
-				return
-			case Connecting:
-				q.setStatus(Connecting)
-
-				if q.connStatus() != Connected {
-					time.Sleep(time.Duration(q.opts.ReconnectMS) * time.Millisecond)
-					ch <- Connecting
-					continue
-				}
-
-				handler := q.getHandler()
-				if handler != nil {
-					go handler.OnStatus(q, Connecting)
-				}
-
-				if q.opts.IsRecv {
-					packetHandler := &mqttQueuePacketHandler{queue: q}
-					q.conn.addPacketHandler(q.opts.Name, q.topic(), q.opts.Reliable, packetHandler)
-				}
-
-				ch <- Connected
-			case Connected:
-				q.setStatus(Connected)
-
-				handler := q.getHandler()
-				if handler != nil {
-					go handler.OnStatus(q, Connected)
-				}
-			case Disconnected:
-				q.statusMutex.Lock()
-				if q.status == Closed || q.status == Closing {
-					q.statusMutex.Unlock()
-					return
-				}
-				q.status = Disconnected
-				q.statusMutex.Unlock()
-				ch <- Connecting
-			}
+		select {
+		case <-stop:
+			cancel()
+		case <-ctx.Done():
 		}
 	}()
 
-	return ch
+	_, err := client.Subscribe(ctx, &paho.Subscribe{
+		Subscriptions: []paho.SubscribeOptions{{Topic: q.topic, QoS: q.qos()}},
+	})
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return ConfirmTimeout
+	}
+	return err
+}
+
+func (m *mqttMessage) Payload() []byte {
+	return m.packet.Payload
+}
+
+func (m *mqttMessage) ContentType() string {
+	if m.packet.Properties == nil {
+		return ""
+	}
+	return m.packet.Properties.ContentType
+}
+
+func (m *mqttMessage) Headers() []MsgHeader {
+	if m.packet.Properties == nil || len(m.packet.Properties.User) == 0 {
+		return nil
+	}
+	headers := make([]MsgHeader, 0, len(m.packet.Properties.User))
+	for _, p := range m.packet.Properties.User {
+		headers = append(headers, MsgHeader{Name: p.Key, Value: p.Value})
+	}
+	return headers
+}
+
+func (m *mqttMessage) Ack() error {
+	return m.sendAck()
+}
+
+// MQTT has no negative acknowledgement to requeue messages, so this acknowledges and drops the
+// message to release the receive quota.
+func (m *mqttMessage) Nack() error {
+	return m.sendAck()
+}
+
+// To acknowledge the packet once. The acknowledgement is skipped after the connection that
+// receives the packet is closed, and the broker will send the message again with the persistent
+// session.
+func (m *mqttMessage) sendAck() error {
+	if m.acked.Swap(true) || mqttClientDone(m.client) {
+		return nil
+	}
+	if err := m.client.Ack(m.packet); err != nil && !errors.Is(err, paho.ErrPacketNotFound) {
+		return err
+	}
+	return nil
+}
+
+// To calculate the length of the properties of the Publish packet.
+func mqttPropsLen(props MsgProps) int {
+	length := 0
+	// Content type: identifier (1 byte) + string length (2 bytes) + string.
+	if props.ContentType != "" {
+		length += 1 + 2 + len(props.ContentType)
+	}
+	// User property: identifier (1 byte) + key length (2 bytes) + key + value length (2 bytes) +
+	// value.
+	for _, h := range props.Headers {
+		length += 1 + 2 + len(h.Name) + 2 + len(h.Value)
+	}
+	return length
+}
+
+// To calculate the size of the Publish packet.
+func mqttPublishPacketSize(topicLen, propsLen, payloadLen int, qos byte) int {
+	// Topic length (2 bytes) + topic + packet identifier (QoS > 0) + properties length +
+	// properties + payload.
+	length := 2 + topicLen + mqttVarIntLen(propsLen) + propsLen + payloadLen
+	if qos > 0 {
+		length += 2
+	}
+	// Fixed header (1 byte) + the Remaining Length field.
+	return 1 + mqttVarIntLen(length) + length
+}
+
+// The number of bytes of a variable byte integer.
+func mqttVarIntLen(value int) int {
+	switch {
+	case value < 128:
+		return 1
+	case value < 16_384:
+		return 2
+	case value < 2_097_152:
+		return 3
+	}
+	return 4
 }

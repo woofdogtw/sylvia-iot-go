@@ -1,9 +1,16 @@
 package tests
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
 	"time"
 
+	. "github.com/onsi/ginkgo"
 	. "github.com/onsi/gomega"
 
 	gmq "github.com/woofdogtw/sylvia-iot-go/general-mq"
@@ -123,7 +130,7 @@ func amqpQueueConnectWithHandler() {
 	connected := false
 	for retry := retry10Ms; retry > 0; retry-- {
 		time.Sleep(10 * time.Millisecond)
-		if handler.recvConnected && handler.recvQueueName == "name" {
+		if handler.recvConnected.Load() && handler.recvQueueName.Load() == "name" {
 			connected = true
 			break
 		}
@@ -174,7 +181,7 @@ func amqpQueueClearHandler() {
 	Expect(err).ShouldNot(HaveOccurred())
 
 	time.Sleep(1 * time.Second)
-	Expect(handler.connectedCount).Should(Equal(0))
+	Expect(handler.connectedCount.Load()).Should(Equal(int32(0)))
 }
 
 // Test `Close()`.
@@ -198,7 +205,7 @@ func amqpQueueClose() {
 	closed := false
 	for retry := retry10Ms; retry > 0; retry-- {
 		time.Sleep(10 * time.Millisecond)
-		if handler.recvClosed && handler.recvQueueName == "name" {
+		if handler.recvClosed.Load() && handler.recvQueueName.Load() == "name" {
 			closed = true
 			break
 		}
@@ -250,7 +257,7 @@ func amqpQueueSendError() {
 	err = queue.SetMsgHandler(nil)
 	Expect(err).Should(HaveOccurred())
 
-	err = queue.SendMsg([]byte(""))
+	err = queue.SendMsg(context.Background(), []byte(""), gmq.MsgProps{})
 	Expect(err).Should(HaveOccurred())
 
 	opts = gmq.AmqpQueueOptions{
@@ -261,7 +268,7 @@ func amqpQueueSendError() {
 	Expect(err).ShouldNot(HaveOccurred())
 	Expect(queue).ShouldNot(BeNil())
 
-	err = queue.SendMsg([]byte(""))
+	err = queue.SendMsg(context.Background(), []byte(""), gmq.MsgProps{})
 	Expect(err).Should(HaveOccurred())
 }
 
@@ -287,7 +294,7 @@ func amqpScenarioReconnect() {
 	recvConnecting := false
 	for retry := 200; retry > 0; retry-- {
 		time.Sleep(10 * time.Millisecond)
-		if handler.recvConneting {
+		if handler.recvConneting.Load() {
 			recvConnecting = true
 			break
 		}
@@ -322,7 +329,7 @@ func amqpScenarioDataUnicast1to1() {
 	for _, data := range dataset {
 		dataBytes := []byte(data)
 		go func() {
-			err := sendQueue.SendMsg(dataBytes)
+			err := sendQueue.SendMsg(context.Background(), dataBytes, gmq.MsgProps{})
 			if err != nil {
 				fmt.Printf("send error: %s\n", err)
 			}
@@ -333,7 +340,7 @@ func amqpScenarioDataUnicast1to1() {
 	retry := 150
 	for ; retry > 0; retry-- {
 		time.Sleep(10 * time.Millisecond)
-		recvLen := len(handler.recvMessages)
+		recvLen := len(handler.messages())
 		if recvLen == 2 {
 			break
 		}
@@ -341,9 +348,9 @@ func amqpScenarioDataUnicast1to1() {
 	Expect(retry == 0).Should(BeFalse(), fmt.Sprintf("received %d/2 messages", recvLen))
 	var msg1 string
 	var msg2 string
-	msg1, err = getMessage(handler.recvMessages, 0)
+	msg1, err = getMessage(handler.messages(), 0)
 	Expect(err).ShouldNot(HaveOccurred())
-	msg2, err = getMessage(handler.recvMessages, 1)
+	msg2, err = getMessage(handler.messages(), 1)
 	Expect(err).ShouldNot(HaveOccurred())
 	Expect(msg1 == msg2).ShouldNot(BeTrue(), "duplicate message")
 }
@@ -372,7 +379,7 @@ func amqpScenarioDataUnicast1to3() {
 	for _, data := range dataset {
 		dataBytes := []byte(data)
 		go func() {
-			err := sendQueue.SendMsg(dataBytes)
+			err := sendQueue.SendMsg(context.Background(), dataBytes, gmq.MsgProps{})
 			if err != nil {
 				fmt.Printf("send error: %s\n", err)
 			}
@@ -383,28 +390,28 @@ func amqpScenarioDataUnicast1to3() {
 	retry := 150
 	for ; retry > 0; retry-- {
 		time.Sleep(10 * time.Millisecond)
-		recvLen := len(handler1.recvMessages) + len(handler2.recvMessages) +
-			len(handler3.recvMessages)
+		recvLen := len(handler1.messages()) + len(handler2.messages()) +
+			len(handler3.messages())
 		if recvLen == 6 {
 			break
 		}
 	}
 	Expect(retry == 0).Should(BeFalse(), fmt.Sprintf("received %d/6 messages", recvLen))
 	allMsg := []string{}
-	for i := range handler1.recvMessages {
-		str, err := getMessage(handler1.recvMessages, i)
+	for i := range handler1.messages() {
+		str, err := getMessage(handler1.messages(), i)
 		Expect(err).ShouldNot(HaveOccurred())
 		Expect(allMsg).ShouldNot(ContainElement(str))
 		allMsg = append(allMsg, str)
 	}
-	for i := range handler2.recvMessages {
-		str, err := getMessage(handler2.recvMessages, i)
+	for i := range handler2.messages() {
+		str, err := getMessage(handler2.messages(), i)
 		Expect(err).ShouldNot(HaveOccurred())
 		Expect(allMsg).ShouldNot(ContainElement(str))
 		allMsg = append(allMsg, str)
 	}
-	for i := range handler3.recvMessages {
-		str, err := getMessage(handler3.recvMessages, i)
+	for i := range handler3.messages() {
+		str, err := getMessage(handler3.messages(), i)
 		Expect(err).ShouldNot(HaveOccurred())
 		Expect(allMsg).ShouldNot(ContainElement(str))
 		allMsg = append(allMsg, str)
@@ -435,7 +442,7 @@ func amqpScenarioDataBroadcast1to1() {
 	for _, data := range dataset {
 		dataBytes := []byte(data)
 		go func() {
-			err := sendQueue.SendMsg(dataBytes)
+			err := sendQueue.SendMsg(context.Background(), dataBytes, gmq.MsgProps{})
 			if err != nil {
 				fmt.Printf("send error: %s\n", err)
 			}
@@ -446,7 +453,7 @@ func amqpScenarioDataBroadcast1to1() {
 	retry := 150
 	for ; retry > 0; retry-- {
 		time.Sleep(10 * time.Millisecond)
-		recvLen := len(handler.recvMessages)
+		recvLen := len(handler.messages())
 		if recvLen == 2 {
 			break
 		}
@@ -454,9 +461,9 @@ func amqpScenarioDataBroadcast1to1() {
 	Expect(retry == 0).Should(BeFalse(), fmt.Sprintf("received %d/2 messages", recvLen))
 	var msg1 string
 	var msg2 string
-	msg1, err = getMessage(handler.recvMessages, 0)
+	msg1, err = getMessage(handler.messages(), 0)
 	Expect(err).ShouldNot(HaveOccurred())
-	msg2, err = getMessage(handler.recvMessages, 1)
+	msg2, err = getMessage(handler.messages(), 1)
 	Expect(err).ShouldNot(HaveOccurred())
 	Expect(msg1 == msg2).ShouldNot(BeTrue(), "duplicate message")
 }
@@ -486,7 +493,7 @@ func amqpScenarioDataBroadcast1to3() {
 	for _, data := range dataset {
 		dataBytes := []byte(data)
 		go func() {
-			err := sendQueue.SendMsg(dataBytes)
+			err := sendQueue.SendMsg(context.Background(), dataBytes, gmq.MsgProps{})
 			if err != nil {
 				fmt.Printf("send error: %s\n", err)
 			}
@@ -500,9 +507,9 @@ func amqpScenarioDataBroadcast1to3() {
 	len3 := 0
 	for ; retry > 0; retry-- {
 		time.Sleep(10 * time.Millisecond)
-		len1 = len(handler1.recvMessages)
-		len2 = len(handler2.recvMessages)
-		len3 = len(handler3.recvMessages)
+		len1 = len(handler1.messages())
+		len2 = len(handler2.messages())
+		len3 = len(handler3.messages())
 		recvLen := len1 + len2 + len3
 		if recvLen == 6 {
 			break
@@ -510,19 +517,19 @@ func amqpScenarioDataBroadcast1to3() {
 	}
 	Expect(retry == 0).Should(BeFalse(), fmt.Sprintf("received %d/6 messages", recvLen))
 	Expect(len1 != len2 || len2 != len3).ShouldNot(BeTrue(), "receive count not all 2")
-	msg1, err := getMessage(handler1.recvMessages, 0)
+	msg1, err := getMessage(handler1.messages(), 0)
 	Expect(err).ShouldNot(HaveOccurred())
-	msg2, err := getMessage(handler1.recvMessages, 1)
+	msg2, err := getMessage(handler1.messages(), 1)
 	Expect(err).ShouldNot(HaveOccurred())
 	Expect(msg1 == msg2).Should(BeFalse(), "duplicate message handler 1")
-	msg1, err = getMessage(handler2.recvMessages, 0)
+	msg1, err = getMessage(handler2.messages(), 0)
 	Expect(err).ShouldNot(HaveOccurred())
-	msg2, err = getMessage(handler2.recvMessages, 1)
+	msg2, err = getMessage(handler2.messages(), 1)
 	Expect(err).ShouldNot(HaveOccurred())
 	Expect(msg1 == msg2).Should(BeFalse(), "duplicate message handler 2")
-	msg1, err = getMessage(handler3.recvMessages, 0)
+	msg1, err = getMessage(handler3.messages(), 0)
 	Expect(err).ShouldNot(HaveOccurred())
-	msg2, err = getMessage(handler3.recvMessages, 1)
+	msg2, err = getMessage(handler3.messages(), 1)
 	Expect(err).ShouldNot(HaveOccurred())
 	Expect(msg1 == msg2).Should(BeFalse(), "duplicate message handler 3")
 }
@@ -547,14 +554,14 @@ func amqpScenarioDataReliable() {
 
 	Expect(len(resources.queues) > 0).Should(BeTrue())
 	queue := resources.queues[0]
-	err = queue.SendMsg([]byte("1"))
+	err = queue.SendMsg(context.Background(), []byte("1"), gmq.MsgProps{})
 	Expect(err).ShouldNot(HaveOccurred())
 	retry := 150
 	for ; retry > 0; retry-- {
 		time.Sleep(10 * time.Millisecond)
-		recvLen := len(handler.recvMessages)
+		recvLen := len(handler.messages())
 		if recvLen == 1 {
-			msg, err := getMessage(handler.recvMessages, 0)
+			msg, err := getMessage(handler.messages(), 0)
 			Expect(err).ShouldNot(HaveOccurred())
 			Expect(msg).Should(Equal("1"))
 			break
@@ -567,7 +574,7 @@ func amqpScenarioDataReliable() {
 	err = queue.Close()
 	Expect(err).ShouldNot(HaveOccurred())
 	queue = resources.queues[0]
-	err = queue.SendMsg([]byte("2"))
+	err = queue.SendMsg(context.Background(), []byte("2"), gmq.MsgProps{})
 	Expect(err).ShouldNot(HaveOccurred())
 	queue = resources.queues[1]
 	err = queue.Connect()
@@ -575,9 +582,9 @@ func amqpScenarioDataReliable() {
 	retry = 150
 	for ; retry > 0; retry-- {
 		time.Sleep(10 * time.Millisecond)
-		recvLen := len(handler.recvMessages)
+		recvLen := len(handler.messages())
 		if recvLen == 2 {
-			msg, err := getMessage(handler.recvMessages, 1)
+			msg, err := getMessage(handler.messages(), 1)
 			Expect(err).ShouldNot(HaveOccurred())
 			Expect(msg).Should(Equal("2"))
 			break
@@ -607,14 +614,14 @@ func amqpScenarioDataBestEffort() {
 
 	Expect(len(resources.queues) > 0).Should(BeTrue())
 	queue := resources.queues[0]
-	err = queue.SendMsg([]byte("1"))
+	err = queue.SendMsg(context.Background(), []byte("1"), gmq.MsgProps{})
 	Expect(err).ShouldNot(HaveOccurred())
 	retry := 150
 	for ; retry > 0; retry-- {
 		time.Sleep(10 * time.Millisecond)
-		recvLen := len(handler.recvMessages)
+		recvLen := len(handler.messages())
 		if recvLen == 1 {
-			msg, err := getMessage(handler.recvMessages, 0)
+			msg, err := getMessage(handler.messages(), 0)
 			Expect(err).ShouldNot(HaveOccurred())
 			Expect(msg).Should(Equal("1"))
 			break
@@ -627,7 +634,7 @@ func amqpScenarioDataBestEffort() {
 	err = queue.Close()
 	Expect(err).ShouldNot(HaveOccurred())
 	queue = resources.queues[0]
-	err = queue.SendMsg([]byte("2"))
+	err = queue.SendMsg(context.Background(), []byte("2"), gmq.MsgProps{})
 	Expect(err).ShouldNot(HaveOccurred())
 	queue = resources.queues[1]
 	err = queue.Connect()
@@ -635,9 +642,9 @@ func amqpScenarioDataBestEffort() {
 	retry = 150
 	for ; retry > 0; retry-- {
 		time.Sleep(10 * time.Millisecond)
-		recvLen := len(handler.recvMessages)
+		recvLen := len(handler.messages())
 		if recvLen == 2 {
-			msg, err := getMessage(handler.recvMessages, 1)
+			msg, err := getMessage(handler.messages(), 1)
 			Expect(err).ShouldNot(HaveOccurred())
 			Expect(msg).Should(Equal("2"))
 			break
@@ -667,14 +674,14 @@ func amqpScenarioDataPersistent() {
 
 	Expect(len(resources.queues) > 0).Should(BeTrue())
 	queue := resources.queues[0]
-	err = queue.SendMsg([]byte("1"))
+	err = queue.SendMsg(context.Background(), []byte("1"), gmq.MsgProps{})
 	Expect(err).ShouldNot(HaveOccurred())
 	retry := 150
 	for ; retry > 0; retry-- {
 		time.Sleep(10 * time.Millisecond)
-		recvLen := len(handler.recvMessages)
+		recvLen := len(handler.messages())
 		if recvLen == 1 {
-			msg, err := getMessage(handler.recvMessages, 0)
+			msg, err := getMessage(handler.messages(), 0)
 			Expect(err).ShouldNot(HaveOccurred())
 			Expect(msg).Should(Equal("1"))
 			break
@@ -687,7 +694,7 @@ func amqpScenarioDataPersistent() {
 	err = queue.Close()
 	Expect(err).ShouldNot(HaveOccurred())
 	queue = resources.queues[0]
-	err = queue.SendMsg([]byte("2"))
+	err = queue.SendMsg(context.Background(), []byte("2"), gmq.MsgProps{})
 	Expect(err).ShouldNot(HaveOccurred())
 	queue = resources.queues[1]
 	err = queue.Connect()
@@ -695,9 +702,9 @@ func amqpScenarioDataPersistent() {
 	retry = 150
 	for ; retry > 0; retry-- {
 		time.Sleep(10 * time.Millisecond)
-		recvLen := len(handler.recvMessages)
+		recvLen := len(handler.messages())
 		if recvLen == 2 {
-			msg, err := getMessage(handler.recvMessages, 1)
+			msg, err := getMessage(handler.messages(), 1)
 			Expect(err).ShouldNot(HaveOccurred())
 			Expect(msg).Should(Equal("2"))
 			break
@@ -730,12 +737,12 @@ func amqpScenarioDataNack() {
 
 	Expect(len(resources.queues) > 0).Should(BeTrue())
 	queue := resources.queues[0]
-	err = queue.SendMsg([]byte("1"))
+	err = queue.SendMsg(context.Background(), []byte("1"), gmq.MsgProps{})
 	Expect(err).ShouldNot(HaveOccurred())
 	retry := 150
 	for ; retry > 0; retry-- {
 		time.Sleep(10 * time.Millisecond)
-		recvLen := len(handler.nackMessages)
+		recvLen := len(handler.nacks())
 		if recvLen > 0 {
 			break
 		}
@@ -749,9 +756,9 @@ func amqpScenarioDataNack() {
 	retry = 150
 	for ; retry > 0; retry-- {
 		time.Sleep(10 * time.Millisecond)
-		recvLen := len(handler.recvMessages)
+		recvLen := len(handler.messages())
 		if recvLen == 1 {
-			msg, err := getMessage(handler.recvMessages, 0)
+			msg, err := getMessage(handler.messages(), 0)
 			Expect(err).ShouldNot(HaveOccurred())
 			Expect(msg).Should(Equal("1"))
 			break
@@ -859,4 +866,267 @@ func createAmqpMsgRsc(
 		}
 	}
 	return retHandlers, nil
+}
+
+// Test `ConnectAsync()` of queues.
+func amqpQueueConnectAsync() {
+	conn, err := gmq.NewAmqpConnection(gmq.AmqpConnectionOptions{})
+	Expect(err).ShouldNot(HaveOccurred())
+	testConns = append(testConns, conn)
+	queue, err := gmq.NewAmqpQueue(gmq.AmqpQueueOptions{Name: "name"}, conn)
+	Expect(err).ShouldNot(HaveOccurred())
+	testQueues = append(testQueues, queue)
+
+	// The queue waits for the connection.
+	err = queue.ConnectAsync(context.Background(), 500*time.Millisecond)
+	Expect(errors.Is(err, gmq.ConnectTimeout)).Should(BeTrue())
+	Expect(conn.Connect()).ShouldNot(HaveOccurred())
+	err = queue.ConnectAsync(context.Background(), 3*time.Second)
+	Expect(err).ShouldNot(HaveOccurred())
+	Expect(queue.Status()).Should(Equal(gmq.Connected))
+
+	recvQueue, err := gmq.NewAmqpQueue(gmq.AmqpQueueOptions{
+		Name:     "name",
+		IsRecv:   true,
+		Prefetch: 1,
+	}, conn)
+	Expect(err).ShouldNot(HaveOccurred())
+	testQueues = append(testQueues, recvQueue)
+	err = recvQueue.ConnectAsync(context.Background(), 3*time.Second)
+	Expect(errors.Is(err, gmq.NoMsgHandler)).Should(BeTrue())
+}
+
+// Test declare errors are reported by handlers and `SubscribeErrors()`.
+func amqpQueueDeclareError() {
+	const exchange = "conflict.exchange"
+	const queueName = "conflict.queue"
+	putRabbitmqRsc("exchanges", exchange, `{"type":"direct","durable":false}`)
+	putRabbitmqRsc("queues", queueName, `{"durable":true,"arguments":{"x-max-length":10}}`)
+	defer func() {
+		deleteRabbitmqRsc("exchanges", exchange)
+		deleteRabbitmqRsc("queues", queueName)
+	}()
+
+	conn, err := gmq.NewAmqpConnection(gmq.AmqpConnectionOptions{})
+	Expect(err).ShouldNot(HaveOccurred())
+	testConns = append(testConns, conn)
+	handler := &testQueueErrorHandler{}
+	// The fanout exchange conflicts with the direct one, and the queue without arguments conflicts
+	// with the one with `x-max-length`.
+	optsList := []gmq.AmqpQueueOptions{
+		{Name: exchange, IsRecv: true, Broadcast: true, Prefetch: 1},
+		{Name: queueName},
+	}
+	queues := []gmq.GmqQueue{}
+	for _, opts := range optsList {
+		queue, err := gmq.NewAmqpQueue(opts, conn)
+		Expect(err).ShouldNot(HaveOccurred())
+		testQueues = append(testQueues, queue)
+		queues = append(queues, queue)
+		queue.SetHandler(handler)
+		Expect(queue.SetMsgHandler(handler)).ShouldNot(HaveOccurred())
+	}
+	errs, unsub := queues[1].SubscribeErrors()
+	defer unsub()
+	for _, queue := range queues {
+		Expect(queue.Connect()).ShouldNot(HaveOccurred())
+	}
+	Expect(conn.Connect()).ShouldNot(HaveOccurred())
+
+	found := false
+	for retry := retry10Ms; retry > 0 && !found; retry-- {
+		time.Sleep(10 * time.Millisecond)
+		errList := handler.getErrors()
+		foundExchange := slices.ContainsFunc(errList, func(e string) bool {
+			return strings.HasPrefix(e, exchange)
+		})
+		foundQueue := slices.ContainsFunc(errList, func(e string) bool {
+			return strings.HasPrefix(e, queueName)
+		})
+		found = foundExchange && foundQueue
+	}
+	Expect(found).Should(BeTrue(), fmt.Sprintf("errors: %v", handler.getErrors()))
+	select {
+	case err := <-errs:
+		Expect(err).Should(HaveOccurred())
+	default:
+		Fail("should receive the declare error")
+	}
+	for _, queue := range queues {
+		Expect(queue.Status()).ShouldNot(Equal(gmq.Connected))
+	}
+}
+
+// Test status subscriptions for closing by the broker.
+func amqpQueueStatusClosedByBroker() {
+	existing := rabbitmqConnectionNames()
+	conn, err := gmq.NewAmqpConnection(gmq.AmqpConnectionOptions{ReconnectMS: 10000})
+	Expect(err).ShouldNot(HaveOccurred())
+	testConns = append(testConns, conn)
+	queue, err := gmq.NewAmqpQueue(gmq.AmqpQueueOptions{
+		Name:        "watch.queue",
+		ReconnectMS: 10000,
+	}, conn)
+	Expect(err).ShouldNot(HaveOccurred())
+	testQueues = append(testQueues, queue)
+	connectWait(conn)
+	connectQueueWait(queue)
+
+	connStatus, unsubConn := conn.SubscribeStatus()
+	defer unsubConn()
+	queueStatus, unsubQueue := queue.SubscribeStatus()
+	defer unsubQueue()
+
+	closeRabbitmqConnections(existing)
+	notConnected := func(s gmq.Status) bool { return s != gmq.Connected }
+	Expect(waitStatusChannel(connStatus, 3*time.Second, notConnected)).
+		ShouldNot(HaveOccurred(), "connection not disconnected by events")
+	Expect(waitStatusChannel(queueStatus, 3*time.Second, notConnected)).
+		ShouldNot(HaveOccurred(), "queue not disconnected by events")
+}
+
+// Send data with content types and headers.
+func amqpScenarioDataContentType() {
+	resources := amqpQueueResources{}
+
+	opts := gmq.AmqpQueueOptions{
+		Name:     "name",
+		Reliable: true,
+	}
+	_, err := createAmqpMsgRsc(&resources, opts, 0)
+	Expect(err).ShouldNot(HaveOccurred())
+	sendQueue := resources.queues[0]
+
+	recvOpts := opts
+	recvOpts.IsRecv = true
+	recvOpts.Prefetch = 1
+	recvQueue, err := gmq.NewAmqpQueue(recvOpts, resources.conn[0])
+	Expect(err).ShouldNot(HaveOccurred())
+	testQueues = append(testQueues, recvQueue)
+	handler := &testQueueContentHandler{}
+	Expect(recvQueue.SetMsgHandler(handler)).ShouldNot(HaveOccurred())
+	connectQueueWait(recvQueue)
+	waitQueueConnected(sendQueue)
+
+	// AMQP does not limit the message size.
+	Expect(sendQueue.CheckMsgSize(1<<30, gmq.MsgProps{ContentType: "text/plain"})).
+		ShouldNot(HaveOccurred())
+
+	testDataContentType(sendQueue, handler)
+}
+
+// Test publisher confirms.
+func amqpScenarioDataConfirm() {
+	const queueName = "confirm.queue"
+	defer deleteRabbitmqRsc("queues", queueName)
+
+	resources := amqpQueueResources{}
+	_, err := createAmqpMsgRsc(&resources, gmq.AmqpQueueOptions{
+		Name:     queueName,
+		Reliable: true,
+	}, 0)
+	Expect(err).ShouldNot(HaveOccurred())
+	queue := resources.queues[0]
+	waitQueueConnected(queue)
+
+	Expect(queue.SendMsg(context.Background(), []byte("ack"), gmq.MsgProps{})).
+		ShouldNot(HaveOccurred())
+
+	// Cancelling a sending should not break the order of delivery tags.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err = queue.SendMsg(ctx, []byte("cancel"), gmq.MsgProps{})
+	Expect(errors.Is(err, context.Canceled)).Should(BeTrue())
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 50)
+	for i := 0; i < 50; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs <- queue.SendMsg(context.Background(), []byte(strconv.Itoa(i)), gmq.MsgProps{})
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		Expect(err).ShouldNot(HaveOccurred())
+	}
+
+	deleteRabbitmqRsc("queues", queueName)
+	err = queue.SendMsg(context.Background(), []byte("unroutable"), gmq.MsgProps{})
+	Expect(errors.Is(err, gmq.Unroutable)).Should(BeTrue(), fmt.Sprintf("%v", err))
+
+	putRabbitmqRsc("queues", queueName,
+		`{"durable":true,"arguments":{"x-max-length":0,"x-overflow":"reject-publish"}}`)
+	err = queue.SendMsg(context.Background(), []byte("nack"), gmq.MsgProps{})
+	Expect(errors.Is(err, gmq.Nacked)).Should(BeTrue(), fmt.Sprintf("%v", err))
+}
+
+// Test publisher confirms with the channel closed by the broker.
+func amqpScenarioDataConfirmClosed() {
+	const exchange = "confirm.exchange"
+	defer deleteRabbitmqRsc("exchanges", exchange)
+
+	resources := amqpQueueResources{}
+	_, err := createAmqpMsgRsc(&resources, gmq.AmqpQueueOptions{
+		Name:      exchange,
+		Reliable:  true,
+		Broadcast: true,
+	}, 0)
+	Expect(err).ShouldNot(HaveOccurred())
+	queue := resources.queues[0]
+	waitQueueConnected(queue)
+
+	// Broadcast messages without receivers are not errors.
+	Expect(queue.SendMsg(context.Background(), []byte("no-receiver"), gmq.MsgProps{})).
+		ShouldNot(HaveOccurred())
+
+	// The broker closes the channel when publishing to a deleted exchange.
+	deleteRabbitmqRsc("exchanges", exchange)
+	err = queue.SendMsg(context.Background(), []byte("closed"), gmq.MsgProps{})
+	Expect(errors.Is(err, gmq.ConnectionLost)).Should(BeTrue(), fmt.Sprintf("%v", err))
+	err = queue.SendMsg(context.Background(), []byte("after-closed"), gmq.MsgProps{})
+	Expect(errors.Is(err, gmq.NotConnected)).Should(BeTrue(), fmt.Sprintf("%v", err))
+
+	// The queue reconnects with a new channel and declares the exchange again.
+	Expect(waitQueueStatus(queue, 3*time.Second, func(s gmq.Status) bool {
+		return s == gmq.Connected
+	})).ShouldNot(HaveOccurred())
+	Expect(queue.SendMsg(context.Background(), []byte("reconnected"), gmq.MsgProps{})).
+		ShouldNot(HaveOccurred())
+}
+
+// Send data with content types and headers and check the received data.
+func testDataContentType(sendQueue gmq.GmqQueue, handler *testQueueContentHandler) {
+	dataset := []struct {
+		payload string
+		props   gmq.MsgProps
+	}{
+		{"1", gmq.MsgProps{
+			ContentType: "application/x-protobuf",
+			Headers:     []gmq.MsgHeader{{Name: "k1", Value: "v1"}, {Name: "k2", Value: "v2"}},
+		}},
+		{"2", gmq.MsgProps{}},
+		{"3", gmq.MsgProps{Headers: []gmq.MsgHeader{{Name: "k", Value: "v"}}}},
+	}
+	for _, data := range dataset {
+		err := sendQueue.SendMsg(context.Background(), []byte(data.payload), data.props)
+		Expect(err).ShouldNot(HaveOccurred())
+	}
+
+	retry := 150
+	for ; retry > 0; retry-- {
+		time.Sleep(10 * time.Millisecond)
+		if len(handler.contents()) == 3 {
+			break
+		}
+	}
+	Expect(retry).ShouldNot(BeZero(), fmt.Sprintf("received %d/3", len(handler.contents())))
+	Expect(handler.contents()).Should(Equal([]testRecvContent{
+		{"1", "application/x-protobuf",
+			[]gmq.MsgHeader{{Name: "k1", Value: "v1"}, {Name: "k2", Value: "v2"}}},
+		{"2", "", nil},
+		{"3", "", []gmq.MsgHeader{{Name: "k", Value: "v"}}},
+	}))
 }

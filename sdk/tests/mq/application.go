@@ -1,45 +1,58 @@
 package mq
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net/url"
+	"slices"
 	"sync"
 	"time"
 
 	. "github.com/onsi/gomega"
-	"github.com/tidwall/gjson"
+	"go.opentelemetry.io/otel/trace"
+	"google.golang.org/protobuf/proto"
 
 	gmq "github.com/woofdogtw/sylvia-iot-go/general-mq"
+
 	"github.com/woofdogtw/sylvia-iot-go/sdk/mq"
+	"github.com/woofdogtw/sylvia-iot-go/sdk/mq/msg"
 )
 
 type appTestHandler struct {
 	mutex              sync.Mutex
 	statusChanged      bool
+	errors             []error
 	recvUlData         []mq.AppUlData
 	recvDlDataResp     []mq.AppDlDataResp
 	recvDlDataResult   []mq.AppDlDataResult
+	recvTraceIDs       []trace.TraceID
 	isUlDataRecv       bool
 	isDlDataRespRecv   bool
 	isDlDataResultRecv bool
 }
 
-type appTestDlDataHandler struct {
-	mutex           sync.Mutex
-	statusConnected bool
-	recvDlData      [][]byte
-}
+const (
+	appQueuePrefix = "broker.application.unit_code.code_application."
+)
 
 var _ mq.AppMgrEventHandler = (*appTestHandler)(nil)
-var _ gmq.QueueEventHandler = (*appTestDlDataHandler)(nil)
-var _ gmq.QueueMessageHandler = (*appTestDlDataHandler)(nil)
+
+func (h *appTestHandler) OnError(mgr *mq.ApplicationMgr, err error) {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+	h.errors = append(h.errors, err)
+}
 
 func (h *appTestHandler) OnStatusChange(mgr *mq.ApplicationMgr, status mq.MgrStatus) {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
 	h.statusChanged = true
 }
 
-func (h *appTestHandler) OnUlData(mgr *mq.ApplicationMgr, data *mq.AppUlData) error {
+func (h *appTestHandler) OnUlData(ctx context.Context, mgr *mq.ApplicationMgr,
+	data *mq.AppUlData) error {
 	h.mutex.Lock()
 	defer h.mutex.Unlock()
 
@@ -49,10 +62,12 @@ func (h *appTestHandler) OnUlData(mgr *mq.ApplicationMgr, data *mq.AppUlData) er
 	}
 
 	h.recvUlData = append(h.recvUlData, *data)
+	h.recvTraceIDs = append(h.recvTraceIDs, trace.SpanContextFromContext(ctx).TraceID())
 	return nil
 }
 
-func (h *appTestHandler) OnDlDataResp(mgr *mq.ApplicationMgr, data *mq.AppDlDataResp) error {
+func (h *appTestHandler) OnDlDataResp(ctx context.Context, mgr *mq.ApplicationMgr,
+	data *mq.AppDlDataResp) error {
 	h.mutex.Lock()
 	defer h.mutex.Unlock()
 
@@ -65,7 +80,8 @@ func (h *appTestHandler) OnDlDataResp(mgr *mq.ApplicationMgr, data *mq.AppDlData
 	return nil
 }
 
-func (h *appTestHandler) OnDlDataResult(mgr *mq.ApplicationMgr, data *mq.AppDlDataResult) error {
+func (h *appTestHandler) OnDlDataResult(ctx context.Context, mgr *mq.ApplicationMgr,
+	data *mq.AppDlDataResult) error {
 	h.mutex.Lock()
 	defer h.mutex.Unlock()
 
@@ -78,37 +94,73 @@ func (h *appTestHandler) OnDlDataResult(mgr *mq.ApplicationMgr, data *mq.AppDlDa
 	return nil
 }
 
-func (h *appTestDlDataHandler) OnStatus(queue gmq.GmqQueue, status gmq.Status) {
-	if status == gmq.Connected {
-		h.statusConnected = true
-	}
-}
-
-func (h *appTestDlDataHandler) OnError(queue gmq.GmqQueue, err error) {}
-
-func (h *appTestDlDataHandler) OnMessage(queue gmq.GmqQueue, message gmq.Message) {
+func (h *appTestHandler) getStatusChanged() bool {
 	h.mutex.Lock()
 	defer h.mutex.Unlock()
-
-	h.recvDlData = append(h.recvDlData, message.Payload())
-	_ = message.Ack()
+	return h.statusChanged
 }
 
-// Test new managers with default options.
-func appNewDefault() {
-	connPool := mq.NewConnectionPool()
-	hostUri, err := connHostUri(testMqEngine)
-	Expect(err).ShouldNot(HaveOccurred())
-	handler := &appTestHandler{}
+func (h *appTestHandler) getErrors() []error {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+	return slices.Clone(h.errors)
+}
 
-	opts := mq.Options{
+func (h *appTestHandler) getUlData() []mq.AppUlData {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+	return slices.Clone(h.recvUlData)
+}
+
+func (h *appTestHandler) getDlDataResp() []mq.AppDlDataResp {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+	return slices.Clone(h.recvDlDataResp)
+}
+
+func (h *appTestHandler) getDlDataResult() []mq.AppDlDataResult {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+	return slices.Clone(h.recvDlDataResult)
+}
+
+func (h *appTestHandler) getTraceIDs() []trace.TraceID {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+	return slices.Clone(h.recvTraceIDs)
+}
+
+// The default options for tests.
+func appOpts() mq.Options {
+	return mq.Options{
 		UnitID:       "unit_id",
 		UnitCode:     "unit_code",
 		ID:           "id_application",
 		Name:         "code_application",
 		SharedPrefix: mqttSharedPrefix,
 	}
-	mgr, err := mq.NewApplicationMgr(connPool, *hostUri, opts, handler)
+}
+
+// To create a manager with the shared connection pool and wait for ready.
+func newAppMgr(opts mq.Options, handler *appTestHandler) *mq.ApplicationMgr {
+	hostUri, err := connHostUri(testMqEngine)
+	Expect(err).ShouldNot(HaveOccurred())
+	mgr, err := mq.NewApplicationMgr(testMgrConns, *hostUri, opts, handler)
+	Expect(err).ShouldNot(HaveOccurred())
+	testAppMgrs = append(testAppMgrs, mgr)
+	Expect(mgr.WaitReady(context.Background(), waitTimeout)).ShouldNot(HaveOccurred())
+	return mgr
+}
+
+// Test new managers with default options.
+func appNewDefault() {
+	connPool := mq.NewConnectionPool()
+	defer connPool.ForceClear()
+	hostUri, err := connHostUri(testMqEngine)
+	Expect(err).ShouldNot(HaveOccurred())
+	handler := &appTestHandler{}
+
+	mgr, err := mq.NewApplicationMgr(connPool, *hostUri, appOpts(), handler)
 	Expect(err).ShouldNot(HaveOccurred())
 	testAppMgrs = append(testAppMgrs, mgr)
 
@@ -117,12 +169,7 @@ func appNewDefault() {
 	Expect(mgr.ID()).Should(Equal("id_application"))
 	Expect(mgr.Name()).Should(Equal("code_application"))
 
-	for retry := retry10Ms; retry > 0; retry-- {
-		time.Sleep(10 * time.Millisecond)
-		if handler.statusChanged {
-			break
-		}
-	}
+	Expect(waitFor(handler.getStatusChanged)).Should(BeTrue())
 	status := mgr.Status()
 	mqStatus := mgr.MqStatus()
 	Expect(status).Should(Equal(mq.Ready))
@@ -136,64 +183,56 @@ func appNewDefault() {
 // Test new managers with manual options.
 func appNewManual() {
 	connPool := mq.NewConnectionPool()
+	defer connPool.ForceClear()
 	hostUri, err := connHostUri(testMqEngine)
 	Expect(err).ShouldNot(HaveOccurred())
 	handler := &appTestHandler{}
 
-	opts := mq.Options{
-		UnitID:       "unit_id",
-		UnitCode:     "unit_code",
-		ID:           "id_application",
-		Name:         "code_application",
-		Prefetch:     1,
-		Persistent:   true,
-		SharedPrefix: mqttSharedPrefix,
-	}
+	opts := appOpts()
+	opts.Prefetch = 1
+	opts.Persistent = true
+	opts.Format = mq.FormatProtobuf
 	mgr, err := mq.NewApplicationMgr(connPool, *hostUri, opts, handler)
 	Expect(err).ShouldNot(HaveOccurred())
 	testAppMgrs = append(testAppMgrs, mgr)
+	Expect(mgr.WaitReady(context.Background(), waitTimeout)).ShouldNot(HaveOccurred())
+
+	// Managers with different prefetch values use different MQTT connections.
+	opts.Name = "code_application2"
+	opts.Prefetch = 2
+	opts.Persistent = false
+	mgr2, err := mq.NewApplicationMgr(connPool, *hostUri, opts, handler)
+	Expect(err).ShouldNot(HaveOccurred())
+	Expect(mgr2.WaitReady(context.Background(), waitTimeout)).ShouldNot(HaveOccurred())
+	Expect(mgr2.Close()).ShouldNot(HaveOccurred())
+	Expect(mgr.Status()).Should(Equal(mq.Ready))
 }
 
 // Test new managers with wrong options.
 func appNewWrongOpts() {
 	connPool := mq.NewConnectionPool()
+	defer connPool.ForceClear()
 	hostUri, err := connHostUri(testMqEngine)
 	Expect(err).ShouldNot(HaveOccurred())
 	handler := &appTestHandler{}
 
-	opts := mq.Options{}
-	_, err = mq.NewApplicationMgr(nil, *hostUri, opts, handler)
+	_, err = mq.NewApplicationMgr(nil, *hostUri, appOpts(), handler)
 	Expect(err).Should(HaveOccurred())
 
-	opts = mq.Options{}
-	_, err = mq.NewApplicationMgr(connPool, *hostUri, opts, handler)
-	Expect(err).Should(HaveOccurred())
-
-	opts = mq.Options{
-		UnitCode: "unit_code",
+	for _, opts := range []mq.Options{
+		{},
+		{UnitCode: "unit_code"},
+		{UnitID: "unit_id"},
+		{UnitID: "unit_id", UnitCode: "unit_code"},
+		{UnitID: "unit_id", UnitCode: "unit_code", ID: "id_application"},
+	} {
+		_, err = mq.NewApplicationMgr(connPool, *hostUri, opts, handler)
+		Expect(err).Should(HaveOccurred())
 	}
-	_, err = mq.NewApplicationMgr(connPool, *hostUri, opts, handler)
-	Expect(err).Should(HaveOccurred())
 
-	opts = mq.Options{
-		UnitID: "unit_id",
-	}
-	_, err = mq.NewApplicationMgr(connPool, *hostUri, opts, handler)
-	Expect(err).Should(HaveOccurred())
-
-	opts = mq.Options{
-		UnitID:   "unit_id",
-		UnitCode: "unit_code",
-	}
-	_, err = mq.NewApplicationMgr(connPool, *hostUri, opts, handler)
-	Expect(err).Should(HaveOccurred())
-
-	opts = mq.Options{
-		UnitID:   "unit_id",
-		UnitCode: "unit_code",
-		ID:       "id_application",
-	}
-	_, err = mq.NewApplicationMgr(connPool, *hostUri, opts, handler)
+	wrongUri, err := url.Parse("http://localhost")
+	Expect(err).ShouldNot(HaveOccurred())
+	_, err = mq.NewApplicationMgr(connPool, *wrongUri, appOpts(), handler)
 	Expect(err).Should(HaveOccurred())
 }
 
@@ -204,247 +243,174 @@ func appClose() {
 	Expect(err).ShouldNot(HaveOccurred())
 	handler := &appTestHandler{}
 
-	opts := mq.Options{
-		UnitID:       "unit_id",
-		UnitCode:     "unit_code",
-		ID:           "id_application",
-		Name:         "code_application",
-		SharedPrefix: mqttSharedPrefix,
-	}
-	mgr, err := mq.NewApplicationMgr(connPool, *hostUri, opts, handler)
+	mgr, err := mq.NewApplicationMgr(connPool, *hostUri, appOpts(), handler)
 	Expect(err).ShouldNot(HaveOccurred())
-	testAppMgrs = append(testAppMgrs, mgr)
 
 	err = mgr.Close()
 	Expect(err).ShouldNot(HaveOccurred())
 }
 
-// Test receiving uldata.
-func appUlData() {
-	testAppNetConn := newConnection(testMqEngine)
-
+// Test `WaitReady()` and `SubscribeStatus()`.
+func appWaitReady() {
 	hostUri, err := connHostUri(testMqEngine)
 	Expect(err).ShouldNot(HaveOccurred())
 	handler := &appTestHandler{}
 
-	opts := mq.Options{
-		UnitID:       "unit_id",
-		UnitCode:     "unit_code",
-		ID:           "id_application",
-		Name:         "code_application",
-		SharedPrefix: mqttSharedPrefix,
+	mgr, err := mq.NewApplicationMgr(testMgrConns, *hostUri, appOpts(), handler)
+	Expect(err).ShouldNot(HaveOccurred())
+	testAppMgrs = append(testAppMgrs, mgr)
+	ch, unsub := mgr.SubscribeStatus()
+	Expect(mgr.WaitReady(context.Background(), waitTimeout)).ShouldNot(HaveOccurred())
+	Expect(waitFor(func() bool {
+		select {
+		case s := <-ch:
+			return s == mq.Ready
+		default:
+			return false
+		}
+	})).Should(BeTrue())
+	unsub()
+	Expect(mgr.WaitReady(context.Background(), 0)).ShouldNot(HaveOccurred())
+
+	// Not connected brokers.
+	wrongUri := *hostUri
+	wrongUri.Host = "localhost:1"
+	mgr, err = mq.NewApplicationMgr(testMgrConns, wrongUri, appOpts(), handler)
+	Expect(err).ShouldNot(HaveOccurred())
+	testAppMgrs = append(testAppMgrs, mgr)
+	Expect(mgr.Status()).Should(Equal(mq.NotReady))
+	err = mgr.WaitReady(context.Background(), 100*time.Millisecond)
+	Expect(errors.Is(err, gmq.ConnectTimeout)).Should(BeTrue())
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err = mgr.WaitReady(ctx, time.Second)
+	Expect(errors.Is(err, context.Canceled)).Should(BeTrue())
+}
+
+// Test `OnError()` with a queue declaration error of RabbitMQ.
+func appOnError() {
+	if testMqEngine != EngineRabbitMQ {
+		return
 	}
-	mgr, err := mq.NewApplicationMgr(testMgrConns, *hostUri, opts, handler)
+
+	// Create a queue with different arguments to make the declaration of the manager fail.
+	putRabbitmqQueue(appQueuePrefix+"uldata", `{"durable":true,"arguments":{"x-max-length":10}}`)
+
+	hostUri, err := connHostUri(testMqEngine)
+	Expect(err).ShouldNot(HaveOccurred())
+	handler := &appTestHandler{}
+	mgr, err := mq.NewApplicationMgr(testMgrConns, *hostUri, appOpts(), handler)
 	Expect(err).ShouldNot(HaveOccurred())
 	testAppMgrs = append(testAppMgrs, mgr)
 
-	var queue gmq.GmqQueue
-	if conn, ok := testAppNetConn.(*gmq.AmqpConnection); ok {
-		opts := gmq.AmqpQueueOptions{
-			Name:      "broker.application.unit_code.code_application.uldata",
-			IsRecv:    false,
-			Reliable:  true,
-			Broadcast: false,
-		}
-		queue, err = gmq.NewAmqpQueue(opts, conn)
-		Expect(err).ShouldNot(HaveOccurred())
-	} else if conn, ok := testAppNetConn.(*gmq.MqttConnection); ok {
-		opts := gmq.MqttQueueOptions{
-			Name:      "broker.application.unit_code.code_application.uldata",
-			IsRecv:    false,
-			Reliable:  true,
-			Broadcast: false,
-		}
-		queue, err = gmq.NewMqttQueue(opts, conn)
-		Expect(err).ShouldNot(HaveOccurred())
-	} else {
-		panic("connection is not AMQP/MQTT")
-	}
-	err = queue.Connect()
-	Expect(err).ShouldNot(HaveOccurred())
+	Expect(waitFor(func() bool { return len(handler.getErrors()) > 0 })).Should(BeTrue())
+	Expect(mgr.Status()).Should(Equal(mq.NotReady))
+}
 
-	for retry := retry10Ms; retry > 0; retry-- {
-		time.Sleep(10 * time.Millisecond)
-		if queue.Status() == gmq.Connected {
-			break
-		}
-	}
-	Expect(queue.Status()).Should(Equal(gmq.Connected))
-	for retry := retry10Ms; retry > 0; retry-- {
-		time.Sleep(10 * time.Millisecond)
-		if mgr.Status() == mq.Ready {
-			break
-		}
-	}
-	Expect(mgr.Status()).Should(Equal(mq.Ready))
+// Test receiving uldata.
+func appUlData(format mq.Format) func() {
+	return func() {
+		handler := &appTestHandler{}
+		mgr := newAppMgr(appOpts(), handler)
+		queue := newBrokerQueue(appQueuePrefix+"uldata", false, nil)
 
-	now := time.Now().UTC()
-	data1 := map[string]interface{}{
-		"dataId":      "1",
-		"time":        now.Format(timeFormat),
-		"pub":         now.Add(1 * time.Millisecond).Format(timeFormat),
-		"deviceId":    "device_id1",
-		"networkId":   "network_id1",
-		"networkCode": "network_code1",
-		"networkAddr": "network_addr1",
-		"isPublic":    true,
-		"data":        "01",
-	}
-	payload, err := json.Marshal(data1)
-	Expect(err).ShouldNot(HaveOccurred())
-	err = queue.SendMsg(payload)
-	Expect(err).ShouldNot(HaveOccurred())
-	data2 := map[string]interface{}{
-		"dataId":      "2",
-		"time":        now.Add(1 * time.Millisecond).Format(timeFormat),
-		"pub":         now.Add(2 * time.Millisecond).Format(timeFormat),
-		"deviceId":    "device_id2",
-		"networkId":   "network_id2",
-		"networkCode": "network_code2",
-		"networkAddr": "network_addr2",
-		"isPublic":    false,
-		"data":        "02",
-		"extension": map[string]interface{}{
-			"key": "value",
-		},
-	}
-	payload, err = json.Marshal(data2)
-	Expect(err).ShouldNot(HaveOccurred())
-	err = queue.SendMsg(payload)
-	Expect(err).ShouldNot(HaveOccurred())
-	data3 := map[string]interface{}{
-		"dataId":      "3",
-		"time":        now.Add(2 * time.Millisecond).Format(timeFormat),
-		"pub":         now.Add(3 * time.Millisecond).Format(timeFormat),
-		"deviceId":    "device_id3",
-		"networkId":   "network_id3",
-		"networkCode": "network_code3",
-		"networkAddr": "network_addr3",
-		"isPublic":    true,
-		"data":        "",
-	}
-	payload, err = json.Marshal(data3)
-	Expect(err).ShouldNot(HaveOccurred())
-	err = queue.SendMsg(payload)
-	Expect(err).ShouldNot(HaveOccurred())
-
-	var expectCount int
-	if testMqEngine == EngineRabbitMQ {
-		expectCount = 3
-	} else {
-		expectCount = 2
-	}
-	for retry := retry10Ms; retry > 0; retry-- {
-		time.Sleep(10 * time.Millisecond)
-		if len(handler.recvUlData) >= expectCount {
-			break
+		now := time.Now().UTC()
+		type testData struct {
+			dataID    string
+			time      time.Time
+			pub       time.Time
+			isPublic  bool
+			data      []byte
+			extension map[string]any
 		}
-	}
-	Expect(len(handler.recvUlData) >= expectCount).Should(BeTrue())
-
-	for i := range handler.recvUlData {
-		data := &handler.recvUlData[i]
-		switch data.DataID {
-		case "1":
-			Expect(testMqEngine).Should(Equal(EngineRabbitMQ))
-			Expect(data.Time.UnixMilli()).Should(Equal(now.UnixMilli()))
-			Expect(data.Pub.UnixMilli()).Should(Equal(now.UnixMilli() + 1))
-			Expect(data.DeviceID).Should(Equal(data1["deviceId"]))
-			Expect(data.NetworkID).Should(Equal(data1["networkId"]))
-			Expect(data.NetworkCode).Should(Equal(data1["networkCode"]))
-			Expect(data.NetworkAddr).Should(Equal(data1["networkAddr"]))
-			Expect(data.IsPublic).Should(Equal(data1["isPublic"]))
-			Expect(hex.EncodeToString(data.Data)).Should(Equal(data1["data"]))
-			Expect(data.Extension).Should(BeNil())
-		case "2":
-			Expect(data.Time.UnixMilli()).Should(Equal(now.UnixMilli() + 1))
-			Expect(data.Pub.UnixMilli()).Should(Equal(now.UnixMilli() + 2))
-			Expect(data.DeviceID).Should(Equal(data2["deviceId"]))
-			Expect(data.NetworkID).Should(Equal(data2["networkId"]))
-			Expect(data.NetworkCode).Should(Equal(data2["networkCode"]))
-			Expect(data.NetworkAddr).Should(Equal(data2["networkAddr"]))
-			Expect(data.IsPublic).Should(Equal(data2["isPublic"]))
-			Expect(hex.EncodeToString(data.Data)).Should(Equal(data2["data"]))
-			Expect(data.Extension).Should(Equal(data2["extension"]))
-		case "3":
-			Expect(data.Time.UnixMilli()).Should(Equal(now.UnixMilli() + 2))
-			Expect(data.Pub.UnixMilli()).Should(Equal(now.UnixMilli() + 3))
-			Expect(data.DeviceID).Should(Equal(data3["deviceId"]))
-			Expect(data.NetworkID).Should(Equal(data3["networkId"]))
-			Expect(data.NetworkCode).Should(Equal(data3["networkCode"]))
-			Expect(data.NetworkAddr).Should(Equal(data3["networkAddr"]))
-			Expect(data.IsPublic).Should(Equal(data3["isPublic"]))
-			Expect(hex.EncodeToString(data.Data)).Should(Equal(data3["data"]))
-			Expect(data.Extension).Should(BeNil())
-		default:
-			panic("receive wrong data " + data.DataID)
+		datas := []testData{
+			{"1", now, now.Add(time.Millisecond), true, []byte{1}, nil},
+			{"2", now.Add(time.Millisecond), now.Add(2 * time.Millisecond), false, []byte{2},
+				map[string]any{"key": "value"}},
+			{"3", now.Add(2 * time.Millisecond), now.Add(3 * time.Millisecond), true, []byte{}, nil},
 		}
+		for _, d := range datas {
+			var payload []byte
+			switch format {
+			case mq.FormatProtobuf:
+				var ext []byte
+				if d.extension != nil {
+					ext = toJSON(d.extension)
+				}
+				var err error
+				payload, err = proto.Marshal(&msg.ApplicationUlData{
+					DataId:      d.dataID,
+					Time:        d.time.UnixMilli(),
+					Pub:         d.pub.UnixMilli(),
+					DeviceId:    "device_id" + d.dataID,
+					NetworkId:   "network_id" + d.dataID,
+					NetworkCode: "network_code" + d.dataID,
+					NetworkAddr: "network_addr" + d.dataID,
+					IsPublic:    d.isPublic,
+					Profile:     "profile",
+					Data:        d.data,
+					Extension:   ext,
+				})
+				Expect(err).ShouldNot(HaveOccurred())
+			default:
+				data := map[string]any{
+					"dataId":      d.dataID,
+					"time":        d.time.Format(timeFormat),
+					"pub":         d.pub.Format(timeFormat),
+					"deviceId":    "device_id" + d.dataID,
+					"networkId":   "network_id" + d.dataID,
+					"networkCode": "network_code" + d.dataID,
+					"networkAddr": "network_addr" + d.dataID,
+					"isPublic":    d.isPublic,
+					"profile":     "profile",
+					"data":        hex.EncodeToString(d.data),
+				}
+				if d.extension != nil {
+					data["extension"] = d.extension
+				}
+				payload = toJSON(data)
+			}
+			brokerSend(queue, payload, format.ContentType())
+		}
+
+		expectCount := expectCountAfterNack(len(datas))
+		Expect(waitFor(func() bool { return len(handler.getUlData()) >= expectCount })).
+			Should(BeTrue())
+		for _, data := range handler.getUlData() {
+			idx := slices.IndexFunc(datas, func(d testData) bool { return d.dataID == data.DataID })
+			Expect(idx).ShouldNot(Equal(-1), "receive wrong data "+data.DataID)
+			if idx == 0 {
+				Expect(testMqEngine).Should(Equal(EngineRabbitMQ))
+			}
+			d := datas[idx]
+			Expect(data.Time.UnixMilli()).Should(Equal(d.time.UnixMilli()))
+			Expect(data.Pub.UnixMilli()).Should(Equal(d.pub.UnixMilli()))
+			Expect(data.Time.Location()).Should(Equal(time.UTC))
+			Expect(data.DeviceID).Should(Equal("device_id" + d.dataID))
+			Expect(data.NetworkID).Should(Equal("network_id" + d.dataID))
+			Expect(data.NetworkCode).Should(Equal("network_code" + d.dataID))
+			Expect(data.NetworkAddr).Should(Equal("network_addr" + d.dataID))
+			Expect(data.IsPublic).Should(Equal(d.isPublic))
+			Expect(hex.EncodeToString(data.Data)).Should(Equal(hex.EncodeToString(d.data)))
+			if d.extension == nil {
+				Expect(data.Extension).Should(BeNil())
+			} else {
+				Expect(data.Extension).Should(Equal(d.extension))
+			}
+		}
+		Expect(mgr.Status()).Should(Equal(mq.Ready))
 	}
 }
 
 // Test receiving uldata with wrong content.
 func appUlDataWrong() {
-	testAppNetConn := newConnection(testMqEngine)
-
-	hostUri, err := connHostUri(testMqEngine)
-	Expect(err).ShouldNot(HaveOccurred())
 	handler := &appTestHandler{}
+	newAppMgr(appOpts(), handler)
+	queue := newBrokerQueue(appQueuePrefix+"uldata", false, nil)
 
-	opts := mq.Options{
-		UnitID:       "unit_id",
-		UnitCode:     "unit_code",
-		ID:           "id_application",
-		Name:         "code_application",
-		SharedPrefix: mqttSharedPrefix,
-	}
-	mgr, err := mq.NewApplicationMgr(testMgrConns, *hostUri, opts, handler)
-	Expect(err).ShouldNot(HaveOccurred())
-	testAppMgrs = append(testAppMgrs, mgr)
-
-	var queue gmq.GmqQueue
-	if conn, ok := testAppNetConn.(*gmq.AmqpConnection); ok {
-		opts := gmq.AmqpQueueOptions{
-			Name:      "broker.application.unit_code.code_application.uldata",
-			IsRecv:    false,
-			Reliable:  true,
-			Broadcast: false,
-		}
-		queue, err = gmq.NewAmqpQueue(opts, conn)
-		Expect(err).ShouldNot(HaveOccurred())
-	} else if conn, ok := testAppNetConn.(*gmq.MqttConnection); ok {
-		opts := gmq.MqttQueueOptions{
-			Name:      "broker.application.unit_code.code_application.uldata",
-			IsRecv:    false,
-			Reliable:  true,
-			Broadcast: false,
-		}
-		queue, err = gmq.NewMqttQueue(opts, conn)
-		Expect(err).ShouldNot(HaveOccurred())
-	} else {
-		panic("connection is not AMQP/MQTT")
-	}
-	err = queue.Connect()
-	Expect(err).ShouldNot(HaveOccurred())
-
-	for retry := retry10Ms; retry > 0; retry-- {
-		time.Sleep(10 * time.Millisecond)
-		if queue.Status() == gmq.Connected {
-			break
-		}
-	}
-	Expect(queue.Status()).Should(Equal(gmq.Connected))
-	for retry := retry10Ms; retry > 0; retry-- {
-		time.Sleep(10 * time.Millisecond)
-		if mgr.Status() == mq.Ready {
-			break
-		}
-	}
-	Expect(mgr.Status()).Should(Equal(mq.Ready))
-
-	err = queue.SendMsg([]byte("{"))
-	Expect(err).ShouldNot(HaveOccurred())
+	brokerSend(queue, []byte("{"), "")
 	now := time.Now().UTC()
-	data := map[string]interface{}{
+	data := map[string]any{
 		"dataId":      "1",
 		"time":        "2022-20-29T11:45:00.000Z",
 		"pub":         now.Format(timeFormat),
@@ -455,543 +421,299 @@ func appUlDataWrong() {
 		"isPublic":    true,
 		"data":        "01",
 	}
-	payload, err := json.Marshal(data)
-	Expect(err).ShouldNot(HaveOccurred())
-	err = queue.SendMsg(payload)
-	Expect(err).ShouldNot(HaveOccurred())
+	brokerSend(queue, toJSON(data), "")
 	data["time"] = now.Format(timeFormat)
 	data["pub"] = "2022-20-29T11:45:00.000Z"
-	payload, err = json.Marshal(data)
-	Expect(err).ShouldNot(HaveOccurred())
-	err = queue.SendMsg(payload)
-	Expect(err).ShouldNot(HaveOccurred())
+	brokerSend(queue, toJSON(data), mq.ContentTypeJSON)
 	data["pub"] = now.Format(timeFormat)
 	data["data"] = "gg"
-	payload, err = json.Marshal(data)
+	brokerSend(queue, toJSON(data), "")
+	data["data"] = "01"
+	brokerSend(queue, toJSON(data), "text/plain")
+	brokerSend(queue, []byte{0xff, 0xff}, mq.ContentTypeProtobuf)
+	payload, err := proto.Marshal(&msg.ApplicationUlData{DataId: "1", Extension: []byte("[]")})
 	Expect(err).ShouldNot(HaveOccurred())
-	err = queue.SendMsg(payload)
+	brokerSend(queue, payload, mq.ContentTypeProtobuf)
+	payload, err = proto.Marshal(&msg.ApplicationUlData{DataId: "1", Extension: []byte("{")})
 	Expect(err).ShouldNot(HaveOccurred())
+	brokerSend(queue, payload, mq.ContentTypeProtobuf)
 
 	time.Sleep(1 * time.Second)
-	count := len(handler.recvUlData)
-	Expect(count).Should(BeZero())
+	Expect(handler.getUlData()).Should(BeEmpty())
 }
 
 // Test generating dldata.
-func appDlData() {
-	testAppNetConn := newConnection(testMqEngine)
+func appDlData(format mq.Format) func() {
+	return func() {
+		handler := &appTestHandler{}
+		opts := appOpts()
+		opts.Format = format
+		mgr := newAppMgr(opts, handler)
+		dlHandler := &brokerRecvHandler{}
+		newBrokerQueue(appQueuePrefix+"dldata", true, dlHandler)
 
-	hostUri, err := connHostUri(testMqEngine)
-	Expect(err).ShouldNot(HaveOccurred())
-	handler := &appTestHandler{}
-
-	opts := mq.Options{
-		UnitID:       "unit_id",
-		UnitCode:     "unit_code",
-		ID:           "id_application",
-		Name:         "code_application",
-		SharedPrefix: mqttSharedPrefix,
-	}
-	mgr, err := mq.NewApplicationMgr(testMgrConns, *hostUri, opts, handler)
-	Expect(err).ShouldNot(HaveOccurred())
-	testAppMgrs = append(testAppMgrs, mgr)
-
-	dlHandler := &appTestDlDataHandler{}
-	var queue gmq.GmqQueue
-	if conn, ok := testAppNetConn.(*gmq.AmqpConnection); ok {
-		opts := gmq.AmqpQueueOptions{
-			Name:      "broker.application.unit_code.code_application.dldata",
-			IsRecv:    true,
-			Reliable:  true,
-			Broadcast: false,
-			Prefetch:  1,
+		data1 := mq.AppDlData{
+			CorrelationID: "1",
+			DeviceID:      "device1",
+			Data:          []byte{1},
+			Extension:     map[string]any{"key": "value"},
 		}
-		queue, err = gmq.NewAmqpQueue(opts, conn)
-		Expect(err).ShouldNot(HaveOccurred())
-	} else if conn, ok := testAppNetConn.(*gmq.MqttConnection); ok {
-		opts := gmq.MqttQueueOptions{
-			Name:      "broker.application.unit_code.code_application.dldata",
-			IsRecv:    true,
-			Reliable:  true,
-			Broadcast: false,
+		Expect(mgr.SendDlData(context.Background(), data1)).ShouldNot(HaveOccurred())
+		data2 := mq.AppDlData{
+			CorrelationID: "2",
+			NetworkCode:   "code",
+			NetworkAddr:   "addr2",
+			Data:          []byte{2},
 		}
-		queue, err = gmq.NewMqttQueue(opts, conn)
-		Expect(err).ShouldNot(HaveOccurred())
-	} else {
-		panic("connection is not AMQP/MQTT")
-	}
-	queue.SetHandler(dlHandler)
-	queue.SetMsgHandler(dlHandler)
-	err = queue.Connect()
-	Expect(err).ShouldNot(HaveOccurred())
+		Expect(mgr.SendDlData(context.Background(), data2)).ShouldNot(HaveOccurred())
 
-	for retry := retry10Ms; retry > 0; retry-- {
-		time.Sleep(10 * time.Millisecond)
-		if queue.Status() == gmq.Connected {
-			break
-		}
-	}
-	Expect(queue.Status()).Should(Equal(gmq.Connected))
-	for retry := retry10Ms; retry > 0; retry-- {
-		time.Sleep(10 * time.Millisecond)
-		if mgr.Status() == mq.Ready {
-			break
-		}
-	}
-	Expect(mgr.Status()).Should(Equal(mq.Ready))
-
-	data1 := mq.AppDlData{
-		CorrelationID: "1",
-		DeviceID:      "device1",
-		Data:          []byte{1},
-		Extension:     map[string]interface{}{"key": "value"},
-	}
-	err = mgr.SendDlData(data1)
-	Expect(err).ShouldNot(HaveOccurred())
-	data2 := mq.AppDlData{
-		CorrelationID: "2",
-		NetworkCode:   "code",
-		NetworkAddr:   "addr2",
-		Data:          []byte{2},
-	}
-	err = mgr.SendDlData(data2)
-	Expect(err).ShouldNot(HaveOccurred())
-
-	expectCount := 2
-	for retry := retry10Ms; retry > 0; retry-- {
-		time.Sleep(10 * time.Millisecond)
-		if len(dlHandler.recvDlData) >= expectCount {
-			break
-		}
-	}
-	Expect(len(dlHandler.recvDlData) >= expectCount).Should(BeTrue())
-
-	for i := range dlHandler.recvDlData {
-		data := dlHandler.recvDlData[i]
-		if gjson.GetBytes(data, "correlationId").String() == "1" {
-			Expect(gjson.GetBytes(data, "deviceId").String()).Should(Equal(data1.DeviceID))
-			Expect(gjson.GetBytes(data, "networkCode").Exists()).ShouldNot(BeTrue())
-			Expect(gjson.GetBytes(data, "networkAddr").Exists()).ShouldNot(BeTrue())
-			Expect(gjson.GetBytes(data, "data").String()).Should(Equal(hex.EncodeToString(data1.Data)))
-			Expect(gjson.GetBytes(data, "extension.key").String()).Should(Equal("value"))
-		} else if gjson.GetBytes(data, "correlationId").String() == "2" {
-			Expect(gjson.GetBytes(data, "deviceId").Exists()).ShouldNot(BeTrue())
-			Expect(gjson.GetBytes(data, "networkCode").String()).Should(Equal(data2.NetworkCode))
-			Expect(gjson.GetBytes(data, "networkAddr").String()).Should(Equal(data2.NetworkAddr))
-			Expect(gjson.GetBytes(data, "data").String()).Should(Equal(hex.EncodeToString(data2.Data)))
-			Expect(gjson.GetBytes(data, "extension").Exists()).ShouldNot(BeTrue())
-		} else {
-			panic("receive wrong data " + gjson.GetBytes(data, "correlationId").String())
+		Expect(waitFor(func() bool { return len(dlHandler.received()) >= 2 })).Should(BeTrue())
+		for _, m := range dlHandler.received() {
+			Expect(m.contentType).Should(Equal(format.ContentType()))
+			var data mq.AppDlData
+			switch format {
+			case mq.FormatProtobuf:
+				var d msg.ApplicationDlData
+				Expect(proto.Unmarshal(m.payload, &d)).ShouldNot(HaveOccurred())
+				data = mq.AppDlData{
+					CorrelationID: d.CorrelationId,
+					DeviceID:      d.GetDeviceId(),
+					NetworkCode:   d.GetNetworkCode(),
+					NetworkAddr:   d.GetNetworkAddr(),
+					Data:          d.Data,
+				}
+				if d.Extension != nil {
+					Expect(json.Unmarshal(d.Extension, &data.Extension)).ShouldNot(HaveOccurred())
+				}
+				if d.CorrelationId == "1" {
+					Expect(d.NetworkCode).Should(BeNil())
+					Expect(d.NetworkAddr).Should(BeNil())
+				} else {
+					Expect(d.DeviceId).Should(BeNil())
+					Expect(d.Extension).Should(BeNil())
+				}
+			default:
+				var d map[string]any
+				Expect(json.Unmarshal(m.payload, &d)).ShouldNot(HaveOccurred())
+				data.CorrelationID, _ = d["correlationId"].(string)
+				data.DeviceID, _ = d["deviceId"].(string)
+				data.NetworkCode, _ = d["networkCode"].(string)
+				data.NetworkAddr, _ = d["networkAddr"].(string)
+				hexData, _ := d["data"].(string)
+				b, err := hex.DecodeString(hexData)
+				Expect(err).ShouldNot(HaveOccurred())
+				data.Data = b
+				data.Extension, _ = d["extension"].(map[string]any)
+				if data.CorrelationID == "1" {
+					Expect(d).ShouldNot(HaveKey("networkCode"))
+					Expect(d).ShouldNot(HaveKey("networkAddr"))
+				} else {
+					Expect(d).ShouldNot(HaveKey("deviceId"))
+					Expect(d).ShouldNot(HaveKey("extension"))
+				}
+			}
+			switch data.CorrelationID {
+			case "1":
+				Expect(data).Should(Equal(data1))
+			case "2":
+				Expect(data).Should(Equal(data2))
+			default:
+				panic("receive wrong data " + data.CorrelationID)
+			}
 		}
 	}
 }
 
 // Test sending dldata with wrong content.
 func appDlDataWrong() {
-	hostUri, err := connHostUri(testMqEngine)
-	Expect(err).ShouldNot(HaveOccurred())
 	handler := &appTestHandler{}
-
-	opts := mq.Options{
-		UnitID:       "unit_id",
-		UnitCode:     "unit_code",
-		ID:           "id_application",
-		Name:         "code_application",
-		SharedPrefix: mqttSharedPrefix,
-	}
-	mgr, err := mq.NewApplicationMgr(testMgrConns, *hostUri, opts, handler)
-	Expect(err).ShouldNot(HaveOccurred())
-	testAppMgrs = append(testAppMgrs, mgr)
-
-	for retry := retry10Ms; retry > 0; retry-- {
-		time.Sleep(10 * time.Millisecond)
-		if mgr.Status() == mq.Ready {
-			break
-		}
-	}
-	Expect(mgr.Status()).Should(Equal(mq.Ready))
+	mgr := newAppMgr(appOpts(), handler)
 
 	data := mq.AppDlData{
 		DeviceID: "device",
 		Data:     []byte{0},
 	}
-	Expect(mgr.SendDlData(data)).Should(HaveOccurred())
+	Expect(mgr.SendDlData(context.Background(), data)).Should(HaveOccurred())
 	data.CorrelationID = "1"
 	data.DeviceID = ""
-	Expect(mgr.SendDlData(data)).Should(HaveOccurred())
+	Expect(mgr.SendDlData(context.Background(), data)).Should(HaveOccurred())
 	data.NetworkCode = "code"
-	Expect(mgr.SendDlData(data)).Should(HaveOccurred())
+	Expect(mgr.SendDlData(context.Background(), data)).Should(HaveOccurred())
+	data.NetworkCode = ""
+	data.NetworkAddr = "addr"
+	Expect(mgr.SendDlData(context.Background(), data)).Should(HaveOccurred())
+	data.Extension = map[string]any{"key": func() {}}
+	data.NetworkCode = "code"
+	Expect(mgr.SendDlData(context.Background(), data)).Should(HaveOccurred())
+
+	// MQTT checks the packet size before sending.
+	if testMqEngine == EngineEMQX {
+		data.Extension = nil
+		data.Data = make([]byte, 1024*1024)
+		err := mgr.SendDlData(context.Background(), data)
+		Expect(errors.Is(err, gmq.PacketTooLarge)).Should(BeTrue())
+	}
 }
 
 // Test receiving dldata-resp.
-func appDlDataResp() {
-	testAppNetConn := newConnection(testMqEngine)
+func appDlDataResp(format mq.Format) func() {
+	return func() {
+		handler := &appTestHandler{}
+		newAppMgr(appOpts(), handler)
+		queue := newBrokerQueue(appQueuePrefix+"dldata-resp", false, nil)
 
-	hostUri, err := connHostUri(testMqEngine)
-	Expect(err).ShouldNot(HaveOccurred())
-	handler := &appTestHandler{}
-
-	opts := mq.Options{
-		UnitID:       "unit_id",
-		UnitCode:     "unit_code",
-		ID:           "id_application",
-		Name:         "code_application",
-		SharedPrefix: mqttSharedPrefix,
-	}
-	mgr, err := mq.NewApplicationMgr(testMgrConns, *hostUri, opts, handler)
-	Expect(err).ShouldNot(HaveOccurred())
-	testAppMgrs = append(testAppMgrs, mgr)
-
-	var queue gmq.GmqQueue
-	if conn, ok := testAppNetConn.(*gmq.AmqpConnection); ok {
-		opts := gmq.AmqpQueueOptions{
-			Name:      "broker.application.unit_code.code_application.dldata-resp",
-			IsRecv:    false,
-			Reliable:  true,
-			Broadcast: false,
+		datas := []mq.AppDlDataResp{
+			{CorrelationID: "1", DataID: "data_id1"},
+			{CorrelationID: "2", DataID: "data_id2"},
+			{CorrelationID: "3", Error: "error3", Message: "message3"},
 		}
-		queue, err = gmq.NewAmqpQueue(opts, conn)
-		Expect(err).ShouldNot(HaveOccurred())
-	} else if conn, ok := testAppNetConn.(*gmq.MqttConnection); ok {
-		opts := gmq.MqttQueueOptions{
-			Name:      "broker.application.unit_code.code_application.dldata-resp",
-			IsRecv:    false,
-			Reliable:  true,
-			Broadcast: false,
+		for _, d := range datas {
+			var payload []byte
+			switch format {
+			case mq.FormatProtobuf:
+				var err error
+				payload, err = proto.Marshal(&msg.ApplicationDlDataResp{
+					CorrelationId: d.CorrelationID,
+					DataId:        optString(d.DataID),
+					Error:         optString(d.Error),
+					Message:       optString(d.Message),
+				})
+				Expect(err).ShouldNot(HaveOccurred())
+			default:
+				payload = toJSON(d)
+			}
+			brokerSend(queue, payload, format.ContentType())
 		}
-		queue, err = gmq.NewMqttQueue(opts, conn)
-		Expect(err).ShouldNot(HaveOccurred())
-	} else {
-		panic("connection is not AMQP/MQTT")
-	}
-	err = queue.Connect()
-	Expect(err).ShouldNot(HaveOccurred())
 
-	for retry := retry10Ms; retry > 0; retry-- {
-		time.Sleep(10 * time.Millisecond)
-		if queue.Status() == gmq.Connected {
-			break
-		}
-	}
-	Expect(queue.Status()).Should(Equal(gmq.Connected))
-	for retry := retry10Ms; retry > 0; retry-- {
-		time.Sleep(10 * time.Millisecond)
-		if mgr.Status() == mq.Ready {
-			break
-		}
-	}
-	Expect(mgr.Status()).Should(Equal(mq.Ready))
-
-	data1 := map[string]interface{}{
-		"correlationId": "1",
-		"dataId":        "data_id1",
-	}
-	payload, err := json.Marshal(data1)
-	Expect(err).ShouldNot(HaveOccurred())
-	err = queue.SendMsg(payload)
-	Expect(err).ShouldNot(HaveOccurred())
-	data2 := map[string]interface{}{
-		"correlationId": "2",
-		"dataId":        "data_id2",
-	}
-	payload, err = json.Marshal(data2)
-	Expect(err).ShouldNot(HaveOccurred())
-	err = queue.SendMsg(payload)
-	Expect(err).ShouldNot(HaveOccurred())
-	data3 := map[string]interface{}{
-		"correlationId": "3",
-		"error":         "error3",
-		"message":       "message3",
-	}
-	payload, err = json.Marshal(data3)
-	Expect(err).ShouldNot(HaveOccurred())
-	err = queue.SendMsg(payload)
-	Expect(err).ShouldNot(HaveOccurred())
-
-	var expectCount int
-	if testMqEngine == EngineRabbitMQ {
-		expectCount = 3
-	} else {
-		expectCount = 2
-	}
-	for retry := retry10Ms; retry > 0; retry-- {
-		time.Sleep(10 * time.Millisecond)
-		if len(handler.recvDlDataResp) >= expectCount {
-			break
-		}
-	}
-	Expect(len(handler.recvDlDataResp) >= expectCount).Should(BeTrue())
-
-	for i := range handler.recvDlDataResp {
-		data := &handler.recvDlDataResp[i]
-		switch data.CorrelationID {
-		case "1":
-			Expect(testMqEngine).Should(Equal(EngineRabbitMQ))
-			Expect(data.DataID).Should(Equal(data1["dataId"]))
-			Expect(data.Error).Should(BeEmpty())
-			Expect(data.Message).Should(BeEmpty())
-		case "2":
-			Expect(data.DataID).Should(Equal(data2["dataId"]))
-			Expect(data.Error).Should(BeEmpty())
-			Expect(data.Message).Should(BeEmpty())
-		case "3":
-			Expect(data.DataID).Should(BeEmpty())
-			Expect(data.Error).Should(Equal(data3["error"]))
-			Expect(data.Message).Should(Equal(data3["message"]))
-		default:
-			panic("receive wrong data " + data.CorrelationID)
+		expectCount := expectCountAfterNack(len(datas))
+		Expect(waitFor(func() bool { return len(handler.getDlDataResp()) >= expectCount })).
+			Should(BeTrue())
+		for _, data := range handler.getDlDataResp() {
+			idx := slices.IndexFunc(datas, func(d mq.AppDlDataResp) bool {
+				return d.CorrelationID == data.CorrelationID
+			})
+			Expect(idx).ShouldNot(Equal(-1), "receive wrong data "+data.CorrelationID)
+			Expect(data).Should(Equal(datas[idx]))
 		}
 	}
 }
 
 // Test receiving dldata-resp with wrong content.
 func appDlDataRespWrong() {
-	testAppNetConn := newConnection(testMqEngine)
-
-	hostUri, err := connHostUri(testMqEngine)
-	Expect(err).ShouldNot(HaveOccurred())
 	handler := &appTestHandler{}
+	newAppMgr(appOpts(), handler)
+	queue := newBrokerQueue(appQueuePrefix+"dldata-resp", false, nil)
 
-	opts := mq.Options{
-		UnitID:       "unit_id",
-		UnitCode:     "unit_code",
-		ID:           "id_application",
-		Name:         "code_application",
-		SharedPrefix: mqttSharedPrefix,
-	}
-	mgr, err := mq.NewApplicationMgr(testMgrConns, *hostUri, opts, handler)
-	Expect(err).ShouldNot(HaveOccurred())
-	testAppMgrs = append(testAppMgrs, mgr)
-
-	var queue gmq.GmqQueue
-	if conn, ok := testAppNetConn.(*gmq.AmqpConnection); ok {
-		opts := gmq.AmqpQueueOptions{
-			Name:      "broker.application.unit_code.code_application.dldata-resp",
-			IsRecv:    false,
-			Reliable:  true,
-			Broadcast: false,
-		}
-		queue, err = gmq.NewAmqpQueue(opts, conn)
-		Expect(err).ShouldNot(HaveOccurred())
-	} else if conn, ok := testAppNetConn.(*gmq.MqttConnection); ok {
-		opts := gmq.MqttQueueOptions{
-			Name:      "broker.application.unit_code.code_application.dldata-resp",
-			IsRecv:    false,
-			Reliable:  true,
-			Broadcast: false,
-		}
-		queue, err = gmq.NewMqttQueue(opts, conn)
-		Expect(err).ShouldNot(HaveOccurred())
-	} else {
-		panic("connection is not AMQP/MQTT")
-	}
-	err = queue.Connect()
-	Expect(err).ShouldNot(HaveOccurred())
-
-	for retry := retry10Ms; retry > 0; retry-- {
-		time.Sleep(10 * time.Millisecond)
-		if queue.Status() == gmq.Connected {
-			break
-		}
-	}
-	Expect(queue.Status()).Should(Equal(gmq.Connected))
-	for retry := retry10Ms; retry > 0; retry-- {
-		time.Sleep(10 * time.Millisecond)
-		if mgr.Status() == mq.Ready {
-			break
-		}
-	}
-	Expect(mgr.Status()).Should(Equal(mq.Ready))
-
-	err = queue.SendMsg([]byte("{"))
-	Expect(err).ShouldNot(HaveOccurred())
+	brokerSend(queue, []byte("{"), "")
+	brokerSend(queue, toJSON(map[string]any{"correlationId": 1}), "")
+	brokerSend(queue, toJSON(mq.AppDlDataResp{CorrelationID: "1"}), "text/plain")
+	brokerSend(queue, []byte{0xff, 0xff}, mq.ContentTypeProtobuf)
 
 	time.Sleep(1 * time.Second)
-	count := len(handler.recvDlDataResp)
-	Expect(count).Should(BeZero())
+	Expect(handler.getDlDataResp()).Should(BeEmpty())
 }
 
 // Test receiving dldata-result.
-func appDlDataResult() {
-	testAppNetConn := newConnection(testMqEngine)
+func appDlDataResult(format mq.Format) func() {
+	return func() {
+		handler := &appTestHandler{}
+		newAppMgr(appOpts(), handler)
+		queue := newBrokerQueue(appQueuePrefix+"dldata-result", false, nil)
 
-	hostUri, err := connHostUri(testMqEngine)
-	Expect(err).ShouldNot(HaveOccurred())
-	handler := &appTestHandler{}
-
-	opts := mq.Options{
-		UnitID:       "unit_id",
-		UnitCode:     "unit_code",
-		ID:           "id_application",
-		Name:         "code_application",
-		SharedPrefix: mqttSharedPrefix,
-	}
-	mgr, err := mq.NewApplicationMgr(testMgrConns, *hostUri, opts, handler)
-	Expect(err).ShouldNot(HaveOccurred())
-	testAppMgrs = append(testAppMgrs, mgr)
-
-	var queue gmq.GmqQueue
-	if conn, ok := testAppNetConn.(*gmq.AmqpConnection); ok {
-		opts := gmq.AmqpQueueOptions{
-			Name:      "broker.application.unit_code.code_application.dldata-result",
-			IsRecv:    false,
-			Reliable:  true,
-			Broadcast: false,
+		datas := []mq.AppDlDataResult{
+			{DataID: "1", Status: -1},
+			{DataID: "2", Status: 0},
+			{DataID: "3", Status: 1, Message: "error"},
 		}
-		queue, err = gmq.NewAmqpQueue(opts, conn)
-		Expect(err).ShouldNot(HaveOccurred())
-	} else if conn, ok := testAppNetConn.(*gmq.MqttConnection); ok {
-		opts := gmq.MqttQueueOptions{
-			Name:      "broker.application.unit_code.code_application.dldata-result",
-			IsRecv:    false,
-			Reliable:  true,
-			Broadcast: false,
+		for _, d := range datas {
+			var payload []byte
+			switch format {
+			case mq.FormatProtobuf:
+				var err error
+				payload, err = proto.Marshal(&msg.DlDataResult{
+					DataId:  d.DataID,
+					Status:  int32(d.Status),
+					Message: optString(d.Message),
+				})
+				Expect(err).ShouldNot(HaveOccurred())
+			default:
+				payload = toJSON(d)
+			}
+			brokerSend(queue, payload, format.ContentType())
 		}
-		queue, err = gmq.NewMqttQueue(opts, conn)
-		Expect(err).ShouldNot(HaveOccurred())
-	} else {
-		panic("connection is not AMQP/MQTT")
-	}
-	err = queue.Connect()
-	Expect(err).ShouldNot(HaveOccurred())
 
-	for retry := retry10Ms; retry > 0; retry-- {
-		time.Sleep(10 * time.Millisecond)
-		if queue.Status() == gmq.Connected {
-			break
-		}
-	}
-	Expect(queue.Status()).Should(Equal(gmq.Connected))
-	for retry := retry10Ms; retry > 0; retry-- {
-		time.Sleep(10 * time.Millisecond)
-		if mgr.Status() == mq.Ready {
-			break
-		}
-	}
-	Expect(mgr.Status()).Should(Equal(mq.Ready))
-
-	data1 := map[string]interface{}{
-		"dataId": "1",
-		"status": -1,
-	}
-	payload, err := json.Marshal(data1)
-	Expect(err).ShouldNot(HaveOccurred())
-	err = queue.SendMsg(payload)
-	Expect(err).ShouldNot(HaveOccurred())
-	data2 := map[string]interface{}{
-		"dataId": "2",
-		"status": 0,
-	}
-	payload, err = json.Marshal(data2)
-	Expect(err).ShouldNot(HaveOccurred())
-	err = queue.SendMsg(payload)
-	Expect(err).ShouldNot(HaveOccurred())
-	data3 := map[string]interface{}{
-		"dataId":  "3",
-		"status":  1,
-		"message": "error",
-	}
-	payload, err = json.Marshal(data3)
-	Expect(err).ShouldNot(HaveOccurred())
-	err = queue.SendMsg(payload)
-	Expect(err).ShouldNot(HaveOccurred())
-
-	var expectCount int
-	if testMqEngine == EngineRabbitMQ {
-		expectCount = 3
-	} else {
-		expectCount = 2
-	}
-	for retry := retry10Ms; retry > 0; retry-- {
-		time.Sleep(10 * time.Millisecond)
-		if len(handler.recvDlDataResult) >= expectCount {
-			break
-		}
-	}
-	Expect(len(handler.recvDlDataResult) >= expectCount).Should(BeTrue())
-
-	for i := range handler.recvDlDataResult {
-		data := &handler.recvDlDataResult[i]
-		switch data.DataID {
-		case "1":
-			Expect(testMqEngine).Should(Equal(EngineRabbitMQ))
-			Expect(data.Status).Should(Equal(data1["status"]))
-			Expect(data.Message).Should(BeEmpty())
-		case "2":
-			Expect(data.Status).Should(Equal(data2["status"]))
-			Expect(data.Message).Should(BeEmpty())
-		case "3":
-			Expect(data.Status).Should(Equal(data3["status"]))
-			Expect(data.Message).Should(Equal(data3["message"]))
-		default:
-			panic("receive wrong data " + data.DataID)
+		expectCount := expectCountAfterNack(len(datas))
+		Expect(waitFor(func() bool { return len(handler.getDlDataResult()) >= expectCount })).
+			Should(BeTrue())
+		for _, data := range handler.getDlDataResult() {
+			idx := slices.IndexFunc(datas, func(d mq.AppDlDataResult) bool {
+				return d.DataID == data.DataID
+			})
+			Expect(idx).ShouldNot(Equal(-1), "receive wrong data "+data.DataID)
+			Expect(data).Should(Equal(datas[idx]))
 		}
 	}
 }
 
 // Test receiving dldata-result with wrong content.
 func appDlDataResultWrong() {
-	testAppNetConn := newConnection(testMqEngine)
-
-	hostUri, err := connHostUri(testMqEngine)
-	Expect(err).ShouldNot(HaveOccurred())
 	handler := &appTestHandler{}
+	newAppMgr(appOpts(), handler)
+	queue := newBrokerQueue(appQueuePrefix+"dldata-result", false, nil)
 
-	opts := mq.Options{
-		UnitID:       "unit_id",
-		UnitCode:     "unit_code",
-		ID:           "id_application",
-		Name:         "code_application",
-		SharedPrefix: mqttSharedPrefix,
-	}
-	mgr, err := mq.NewApplicationMgr(testMgrConns, *hostUri, opts, handler)
-	Expect(err).ShouldNot(HaveOccurred())
-	testAppMgrs = append(testAppMgrs, mgr)
-
-	var queue gmq.GmqQueue
-	if conn, ok := testAppNetConn.(*gmq.AmqpConnection); ok {
-		opts := gmq.AmqpQueueOptions{
-			Name:      "broker.application.unit_code.code_application.dldata-result",
-			IsRecv:    false,
-			Reliable:  true,
-			Broadcast: false,
-		}
-		queue, err = gmq.NewAmqpQueue(opts, conn)
-		Expect(err).ShouldNot(HaveOccurred())
-	} else if conn, ok := testAppNetConn.(*gmq.MqttConnection); ok {
-		opts := gmq.MqttQueueOptions{
-			Name:      "broker.application.unit_code.code_application.dldata-result",
-			IsRecv:    false,
-			Reliable:  true,
-			Broadcast: false,
-		}
-		queue, err = gmq.NewMqttQueue(opts, conn)
-		Expect(err).ShouldNot(HaveOccurred())
-	} else {
-		panic("connection is not AMQP/MQTT")
-	}
-	err = queue.Connect()
-	Expect(err).ShouldNot(HaveOccurred())
-
-	for retry := retry10Ms; retry > 0; retry-- {
-		time.Sleep(10 * time.Millisecond)
-		if queue.Status() == gmq.Connected {
-			break
-		}
-	}
-	Expect(queue.Status()).Should(Equal(gmq.Connected))
-	for retry := retry10Ms; retry > 0; retry-- {
-		time.Sleep(10 * time.Millisecond)
-		if mgr.Status() == mq.Ready {
-			break
-		}
-	}
-	Expect(mgr.Status()).Should(Equal(mq.Ready))
-
-	err = queue.SendMsg([]byte("{"))
-	Expect(err).ShouldNot(HaveOccurred())
+	brokerSend(queue, []byte("{"), "")
+	brokerSend(queue, toJSON(map[string]any{"dataId": "1", "status": "1"}), "")
+	brokerSend(queue, toJSON(mq.AppDlDataResult{DataID: "1"}), "text/plain")
+	brokerSend(queue, []byte{0xff, 0xff}, mq.ContentTypeProtobuf)
 
 	time.Sleep(1 * time.Second)
-	count := len(handler.recvDlDataResult)
-	Expect(count).Should(BeZero())
+	Expect(handler.getDlDataResult()).Should(BeEmpty())
+}
+
+// Test the trace context propagation of sending and receiving data.
+func appTrace() {
+	provider := setupTracing()
+	tracer := provider.Tracer("test")
+
+	handler := &appTestHandler{}
+	handler.isUlDataRecv = true // not to NACK.
+	mgr := newAppMgr(appOpts(), handler)
+	ulQueue := newBrokerQueue(appQueuePrefix+"uldata", false, nil)
+	dlHandler := &brokerRecvHandler{}
+	newBrokerQueue(appQueuePrefix+"dldata", true, dlHandler)
+
+	// Receive data with the trace context.
+	ctx, span := tracer.Start(context.Background(), "send-uldata")
+	now := time.Now().UTC().Format(timeFormat)
+	payload := toJSON(map[string]any{
+		"dataId": "1", "time": now, "pub": now, "deviceId": "device_id1", "networkId": "id",
+		"networkCode": "code", "networkAddr": "addr", "isPublic": true, "data": "01",
+	})
+	err := ulQueue.SendMsg(context.Background(), payload, gmq.MsgProps{Headers: traceHeaders(ctx)})
+	Expect(err).ShouldNot(HaveOccurred())
+	span.End()
+	Expect(waitFor(func() bool { return len(handler.getTraceIDs()) >= 1 })).Should(BeTrue())
+	Expect(handler.getTraceIDs()[0]).Should(Equal(span.SpanContext().TraceID()))
+
+	// Send data with the trace context.
+	ctx, span = tracer.Start(context.Background(), "send-dldata")
+	data := mq.AppDlData{CorrelationID: "1", DeviceID: "device1", Data: []byte{1}}
+	Expect(mgr.SendDlData(ctx, data)).ShouldNot(HaveOccurred())
+	span.End()
+	Expect(waitFor(func() bool { return len(dlHandler.received()) >= 1 })).Should(BeTrue())
+	Expect(headerTraceID(dlHandler.received()[0].headers)).Should(Equal(span.SpanContext().TraceID()))
+
+	// Send data without the trace context.
+	data.CorrelationID = "2"
+	Expect(mgr.SendDlData(context.Background(), data)).ShouldNot(HaveOccurred())
+	Expect(waitFor(func() bool { return len(dlHandler.received()) >= 2 })).Should(BeTrue())
+	Expect(dlHandler.received()[1].headers).Should(BeEmpty())
+}
+
+// To pointer of the non-empty string.
+func optString(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return &value
 }
