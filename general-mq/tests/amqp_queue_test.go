@@ -1083,14 +1083,20 @@ func amqpScenarioDataConfirmClosed() {
 		ShouldNot(HaveOccurred())
 
 	// The broker closes the channel when publishing to a deleted exchange.
+	status, unsubStatus := queue.SubscribeStatus()
+	defer unsubStatus()
 	deleteRabbitmqRsc("exchanges", exchange)
 	err = queue.SendMsg(context.Background(), []byte("closed"), gmq.MsgProps{})
 	Expect(errors.Is(err, gmq.ConnectionLost)).Should(BeTrue(), fmt.Sprintf("%v", err))
 	err = queue.SendMsg(context.Background(), []byte("after-closed"), gmq.MsgProps{})
 	Expect(errors.Is(err, gmq.NotConnected)).Should(BeTrue(), fmt.Sprintf("%v", err))
 
-	// The queue reconnects with a new channel and declares the exchange again.
-	Expect(waitQueueStatus(queue, 3*time.Second, func(s gmq.Status) bool {
+	// The queue reconnects with a new channel and declares the exchange again. Wait for leaving
+	// `Connected` first because the queue may not have noticed the closed channel yet.
+	Expect(waitStatusChannel(status, 3*time.Second, func(s gmq.Status) bool {
+		return s != gmq.Connected
+	})).ShouldNot(HaveOccurred())
+	Expect(waitStatusChannel(status, 3*time.Second, func(s gmq.Status) bool {
 		return s == gmq.Connected
 	})).ShouldNot(HaveOccurred())
 	Expect(queue.SendMsg(context.Background(), []byte("reconnected"), gmq.MsgProps{})).
