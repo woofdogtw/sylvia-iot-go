@@ -37,7 +37,7 @@
           </tr>
           <tr>
             <td class="headerItem">Test Date:</td>
-            <td class="headerValue">2026-12-06 08:12:13</td>
+            <td class="headerValue">2026-12-15 15:40:05</td>
             <td></td>
             <td class="headerItem">Functions:</td>
             <td class="headerCovTableEntryHi">-</td>
@@ -426,11 +426,11 @@
 <span id="L364"><span class="lineNum">     364</span>              : </span>
 <span id="L365"><span class="lineNum">     365</span>              : // To set the status. Returns `true` if the status is changed.</span>
 <span id="L366"><span class="lineNum">     366</span>              : func (c *mgrStatusCell) set(status MgrStatus) bool {</span>
-<span id="L367"><span class="lineNum">     367</span> <span class="tlaGNC">         594 :         c.mutex.Lock()</span></span>
-<span id="L368"><span class="lineNum">     368</span> <span class="tlaGNC">         594 :         defer c.mutex.Unlock()</span></span>
-<span id="L369"><span class="lineNum">     369</span> <span class="tlaGNC">         594 :         if c.status == status {</span></span>
-<span id="L370"><span class="lineNum">     370</span> <span class="tlaGNC">         462 :                 return false</span></span>
-<span id="L371"><span class="lineNum">     371</span> <span class="tlaGNC">         462 :         }</span></span>
+<span id="L367"><span class="lineNum">     367</span> <span class="tlaGNC">         591 :         c.mutex.Lock()</span></span>
+<span id="L368"><span class="lineNum">     368</span> <span class="tlaGNC">         591 :         defer c.mutex.Unlock()</span></span>
+<span id="L369"><span class="lineNum">     369</span> <span class="tlaGNC">         591 :         if c.status == status {</span></span>
+<span id="L370"><span class="lineNum">     370</span> <span class="tlaGNC">         459 :                 return false</span></span>
+<span id="L371"><span class="lineNum">     371</span> <span class="tlaGNC">         459 :         }</span></span>
 <span id="L372"><span class="lineNum">     372</span> <span class="tlaGNC">         132 :         c.status = status</span></span>
 <span id="L373"><span class="lineNum">     373</span> <span class="tlaGNC">         132 :         for _, ch := range c.subs {</span></span>
 <span id="L374"><span class="lineNum">     374</span> <span class="tlaGNC">          66 :                 notifyLatest(ch, status)</span></span>
@@ -467,9 +467,9 @@
 <span id="L405"><span class="lineNum">     405</span> <span class="tlaGNC">          68 :                 timer = t.C</span></span>
 <span id="L406"><span class="lineNum">     406</span> <span class="tlaGNC">          68 :         }</span></span>
 <span id="L407"><span class="lineNum">     407</span> <span class="tlaGNC">          70 :         for {</span></span>
-<span id="L408"><span class="lineNum">     408</span> <span class="tlaGNC">         137 :                 select {</span></span>
+<span id="L408"><span class="lineNum">     408</span> <span class="tlaGNC">         136 :                 select {</span></span>
 <span id="L409"><span class="lineNum">     409</span>              :                 case status := &lt;-ch:</span>
-<span id="L410"><span class="lineNum">     410</span> <span class="tlaGNC">         131 :                         if status == Ready {</span></span>
+<span id="L410"><span class="lineNum">     410</span> <span class="tlaGNC">         130 :                         if status == Ready {</span></span>
 <span id="L411"><span class="lineNum">     411</span> <span class="tlaGNC">          64 :                                 return nil</span></span>
 <span id="L412"><span class="lineNum">     412</span> <span class="tlaGNC">          64 :                         }</span></span>
 <span id="L413"><span class="lineNum">     413</span>              :                 case &lt;-timer:</span>
@@ -483,16 +483,16 @@
 <span id="L421"><span class="lineNum">     421</span>              : // To update the status from queue statuses and notify the handler if it is changed. Notifications</span>
 <span id="L422"><span class="lineNum">     422</span>              : // are serialized to keep the order.</span>
 <span id="L423"><span class="lineNum">     423</span>              : func (c *mgrStatusCell) update(queues []gmq.GmqQueue, notify func(MgrStatus)) {</span>
-<span id="L424"><span class="lineNum">     424</span> <span class="tlaGNC">         594 :         c.notifyMutex.Lock()</span></span>
-<span id="L425"><span class="lineNum">     425</span> <span class="tlaGNC">         594 :         defer c.notifyMutex.Unlock()</span></span>
-<span id="L426"><span class="lineNum">     426</span> <span class="tlaGNC">         594 :         status := Ready</span></span>
-<span id="L427"><span class="lineNum">     427</span> <span class="tlaGNC">         594 :         for _, q := range queues {</span></span>
-<span id="L428"><span class="lineNum">     428</span> <span class="tlaGNC">         995 :                 if q.Status() != gmq.Connected {</span></span>
-<span id="L429"><span class="lineNum">     429</span> <span class="tlaGNC">         526 :                         status = NotReady</span></span>
-<span id="L430"><span class="lineNum">     430</span> <span class="tlaGNC">         526 :                         break</span></span>
+<span id="L424"><span class="lineNum">     424</span> <span class="tlaGNC">         591 :         c.notifyMutex.Lock()</span></span>
+<span id="L425"><span class="lineNum">     425</span> <span class="tlaGNC">         591 :         defer c.notifyMutex.Unlock()</span></span>
+<span id="L426"><span class="lineNum">     426</span> <span class="tlaGNC">         591 :         status := Ready</span></span>
+<span id="L427"><span class="lineNum">     427</span> <span class="tlaGNC">         591 :         for _, q := range queues {</span></span>
+<span id="L428"><span class="lineNum">     428</span> <span class="tlaGNC">         941 :                 if q.Status() != gmq.Connected {</span></span>
+<span id="L429"><span class="lineNum">     429</span> <span class="tlaGNC">         525 :                         status = NotReady</span></span>
+<span id="L430"><span class="lineNum">     430</span> <span class="tlaGNC">         525 :                         break</span></span>
 <span id="L431"><span class="lineNum">     431</span>              :                 }</span>
 <span id="L432"><span class="lineNum">     432</span>              :         }</span>
-<span id="L433"><span class="lineNum">     433</span> <span class="tlaGNC">         594 :         if c.set(status) {</span></span>
+<span id="L433"><span class="lineNum">     433</span> <span class="tlaGNC">         591 :         if c.set(status) {</span></span>
 <span id="L434"><span class="lineNum">     434</span> <span class="tlaGNC">         132 :                 notify(status)</span></span>
 <span id="L435"><span class="lineNum">     435</span> <span class="tlaGNC">         132 :         }</span></span>
 <span id="L436"><span class="lineNum">     436</span>              : }</span>
@@ -567,13 +567,13 @@
 <span id="L505"><span class="lineNum">     505</span>              : </span>
 <span id="L506"><span class="lineNum">     506</span>              : // Utility function to remove connection from the pool if the reference count meet zero.</span>
 <span id="L507"><span class="lineNum">     507</span>              : func removeConnection(pool *ConnectionPool, key string, count int) error {</span>
-<span id="L508"><span class="lineNum">     508</span> <span class="tlaGNC">          72 :         pool.mutex.Lock()</span></span>
-<span id="L509"><span class="lineNum">     509</span> <span class="tlaGNC">          72 : </span></span>
-<span id="L510"><span class="lineNum">     510</span> <span class="tlaGNC">          72 :         conn, ok := pool.connections[key]</span></span>
-<span id="L511"><span class="lineNum">     511</span> <span class="tlaGNC">          72 :         if !ok {</span></span>
-<span id="L512"><span class="lineNum">     512</span> <span class="tlaGNC">           6 :                 pool.mutex.Unlock()</span></span>
-<span id="L513"><span class="lineNum">     513</span> <span class="tlaGNC">           6 :                 return nil</span></span>
-<span id="L514"><span class="lineNum">     514</span> <span class="tlaGNC">           6 :         }</span></span>
+<span id="L508"><span class="lineNum">     508</span> <span class="tlaGNC">          73 :         pool.mutex.Lock()</span></span>
+<span id="L509"><span class="lineNum">     509</span> <span class="tlaGNC">          73 : </span></span>
+<span id="L510"><span class="lineNum">     510</span> <span class="tlaGNC">          73 :         conn, ok := pool.connections[key]</span></span>
+<span id="L511"><span class="lineNum">     511</span> <span class="tlaGNC">          73 :         if !ok {</span></span>
+<span id="L512"><span class="lineNum">     512</span> <span class="tlaGNC">           7 :                 pool.mutex.Unlock()</span></span>
+<span id="L513"><span class="lineNum">     513</span> <span class="tlaGNC">           7 :                 return nil</span></span>
+<span id="L514"><span class="lineNum">     514</span> <span class="tlaGNC">           7 :         }</span></span>
 <span id="L515"><span class="lineNum">     515</span> <span class="tlaGNC">          66 :         conn.mutex.Lock()</span></span>
 <span id="L516"><span class="lineNum">     516</span> <span class="tlaGNC">          66 :         conn.counter -= count</span></span>
 <span id="L517"><span class="lineNum">     517</span> <span class="tlaGNC">          66 :         if conn.counter &gt; 0 {</span></span>

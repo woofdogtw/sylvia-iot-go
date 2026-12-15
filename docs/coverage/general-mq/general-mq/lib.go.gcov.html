@@ -37,7 +37,7 @@
           </tr>
           <tr>
             <td class="headerItem">Test Date:</td>
-            <td class="headerValue">2026-12-06 08:12:13</td>
+            <td class="headerValue">2026-12-15 15:40:04</td>
             <td></td>
             <td class="headerItem">Functions:</td>
             <td class="headerCovTableEntryHi">-</td>
@@ -213,8 +213,8 @@
 <span id="L151"><span class="lineNum">     151</span> <span class="tlaGNC">         691 :         if s.status != status {</span></span>
 <span id="L152"><span class="lineNum">     152</span> <span class="tlaGNC">         691 :                 s.status = status</span></span>
 <span id="L153"><span class="lineNum">     153</span> <span class="tlaGNC">         691 :                 for _, ch := range s.subs {</span></span>
-<span id="L154"><span class="lineNum">     154</span> <span class="tlaGNC">         177 :                         notifyLatest(ch, status)</span></span>
-<span id="L155"><span class="lineNum">     155</span> <span class="tlaGNC">         177 :                 }</span></span>
+<span id="L154"><span class="lineNum">     154</span> <span class="tlaGNC">         176 :                         notifyLatest(ch, status)</span></span>
+<span id="L155"><span class="lineNum">     155</span> <span class="tlaGNC">         176 :                 }</span></span>
 <span id="L156"><span class="lineNum">     156</span>              :         }</span>
 <span id="L157"><span class="lineNum">     157</span> <span class="tlaGNC">         691 :         return true</span></span>
 <span id="L158"><span class="lineNum">     158</span>              : }</span>
@@ -281,11 +281,11 @@
 <span id="L219"><span class="lineNum">     219</span>              : </span>
 <span id="L220"><span class="lineNum">     220</span>              : // To replace the pending value of the channel with the latest value.</span>
 <span id="L221"><span class="lineNum">     221</span>              : func notifyLatest(ch chan Status, status Status) {</span>
-<span id="L222"><span class="lineNum">     222</span> <span class="tlaGNC">         177 :         select {</span></span>
+<span id="L222"><span class="lineNum">     222</span> <span class="tlaGNC">         176 :         select {</span></span>
 <span id="L223"><span class="lineNum">     223</span> <span class="tlaGNC">          46 :         case &lt;-ch:</span></span>
-<span id="L224"><span class="lineNum">     224</span> <span class="tlaGNC">         131 :         default:</span></span>
+<span id="L224"><span class="lineNum">     224</span> <span class="tlaGNC">         130 :         default:</span></span>
 <span id="L225"><span class="lineNum">     225</span>              :         }</span>
-<span id="L226"><span class="lineNum">     226</span> <span class="tlaGNC">         177 :         ch &lt;- status</span></span>
+<span id="L226"><span class="lineNum">     226</span> <span class="tlaGNC">         176 :         ch &lt;- status</span></span>
 <span id="L227"><span class="lineNum">     227</span>              : }</span>
 <span id="L228"><span class="lineNum">     228</span>              : </span>
 <span id="L229"><span class="lineNum">     229</span>              : // To wait for the connected status, the first error, the timeout or the context.</span>
@@ -301,11 +301,11 @@
 <span id="L239"><span class="lineNum">     239</span> <span class="tlaGNC">          42 :         }</span></span>
 <span id="L240"><span class="lineNum">     240</span>              : </span>
 <span id="L241"><span class="lineNum">     241</span> <span class="tlaGNC">          44 :         for {</span></span>
-<span id="L242"><span class="lineNum">     242</span> <span class="tlaGNC">          84 :                 select {</span></span>
+<span id="L242"><span class="lineNum">     242</span> <span class="tlaGNC">          83 :                 select {</span></span>
 <span id="L243"><span class="lineNum">     243</span>              :                 case s, ok := &lt;-status:</span>
-<span id="L244"><span class="lineNum">     244</span> <span class="tlaGNC">          72 :                         if !ok {</span></span>
+<span id="L244"><span class="lineNum">     244</span> <span class="tlaGNC">          71 :                         if !ok {</span></span>
 <span id="L245"><span class="lineNum">     245</span> <span class="tlaUNC">           0 :                                 return NotConnected</span></span>
-<span id="L246"><span class="lineNum">     246</span> <span class="tlaGNC">          72 :                         } else if s == Connected {</span></span>
+<span id="L246"><span class="lineNum">     246</span> <span class="tlaGNC">          71 :                         } else if s == Connected {</span></span>
 <span id="L247"><span class="lineNum">     247</span> <span class="tlaGNC">          32 :                                 return nil</span></span>
 <span id="L248"><span class="lineNum">     248</span> <span class="tlaGNC">          32 :                         }</span></span>
 <span id="L249"><span class="lineNum">     249</span>              :                 case err, ok := &lt;-errs:</span>
@@ -354,9 +354,9 @@
 <span id="L292"><span class="lineNum">     292</span> <span class="tlaGNC">         122 :         ch, unsub := status.subscribe()</span></span>
 <span id="L293"><span class="lineNum">     293</span> <span class="tlaGNC">         122 :         defer unsub()</span></span>
 <span id="L294"><span class="lineNum">     294</span> <span class="tlaGNC">         122 :         for {</span></span>
-<span id="L295"><span class="lineNum">     295</span> <span class="tlaGNC">         238 :                 select {</span></span>
+<span id="L295"><span class="lineNum">     295</span> <span class="tlaGNC">         237 :                 select {</span></span>
 <span id="L296"><span class="lineNum">     296</span>              :                 case s := &lt;-ch:</span>
-<span id="L297"><span class="lineNum">     297</span> <span class="tlaGNC">         199 :                         if cond(s) {</span></span>
+<span id="L297"><span class="lineNum">     297</span> <span class="tlaGNC">         198 :                         if cond(s) {</span></span>
 <span id="L298"><span class="lineNum">     298</span> <span class="tlaGNC">          83 :                                 return true</span></span>
 <span id="L299"><span class="lineNum">     299</span> <span class="tlaGNC">          83 :                         }</span></span>
 <span id="L300"><span class="lineNum">     300</span>              :                 case &lt;-stop:</span>
