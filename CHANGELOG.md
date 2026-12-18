@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1 - 2026-12-18
+
+### Changed
+
+- Update dependencies and fix vulnerabilities.
+
 ## 0.2.0 - 2026-12-06
 
 Works with [sylvia-iot-core](https://github.com/woofdogtw/sylvia-iot-core) v0.5. Applications and networks that use the JSON format also work with sylvia-iot-core v0.4 and earlier.
