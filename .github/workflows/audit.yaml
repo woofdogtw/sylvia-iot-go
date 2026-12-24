@@ -1,0 +1,36 @@
+name: Audit
+# Checks the main branch for security advisories every day. Advisories fail the job so that GitHub
+# sends a notification email.
+on:
+  schedule:
+    - cron: "10 0 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/audit.yaml
+permissions:
+  contents: read
+env:
+  TRIVY_VER: 0.77.0
+jobs:
+  audit:
+    name: Audit the main branch
+    runs-on: ubuntu-26.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Install trivy
+        run: |
+          mkdir -p ~/bin
+          echo ~/bin >> $GITHUB_PATH
+          cd ${{ runner.temp }}
+          FILE=trivy_${TRIVY_VER}_Linux-64bit.tar.gz
+          gh release download v${TRIVY_VER} -R aquasecurity/trivy \
+            -p ${FILE} -p trivy_${TRIVY_VER}_checksums.txt
+          grep " ${FILE}$" trivy_${TRIVY_VER}_checksums.txt | sha256sum -c
+          tar xzf ${FILE} -C ~/bin trivy
+      - name: Audit
+        # Checks the versions in go.mod of all modules, including the ones that are not called.
+        run: trivy fs --scanners vuln --ignore-unfixed --exit-code 1 .
