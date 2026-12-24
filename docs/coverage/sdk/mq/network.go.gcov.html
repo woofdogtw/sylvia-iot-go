@@ -37,7 +37,7 @@
           </tr>
           <tr>
             <td class="headerItem">Test Date:</td>
-            <td class="headerValue">2026-12-18 15:26:14</td>
+            <td class="headerValue">2026-12-24 15:17:39</td>
             <td></td>
             <td class="headerItem">Functions:</td>
             <td class="headerCovTableEntryHi">-</td>
@@ -369,14 +369,14 @@
 <span id="L307"><span class="lineNum">     307</span> <span class="tlaGNC">          37 :         if err := mgr.uldata.Close(); err != nil {</span></span>
 <span id="L308"><span class="lineNum">     308</span> <span class="tlaUNC">           0 :                 return err</span></span>
 <span id="L309"><span class="lineNum">     309</span> <span class="tlaGNC">          37 :         } else if err = mgr.dldata.Close(); err != nil {</span></span>
-<span id="L310"><span class="lineNum">     310</span> <span class="tlaGNC">           1 :                 return err</span></span>
+<span id="L310"><span class="lineNum">     310</span> <span class="tlaGNC">           2 :                 return err</span></span>
 <span id="L311"><span class="lineNum">     311</span> <span class="tlaGNC">          37 :         } else if err = mgr.dldataResult.Close(); err != nil {</span></span>
 <span id="L312"><span class="lineNum">     312</span> <span class="tlaUNC">           0 :                 return err</span></span>
-<span id="L313"><span class="lineNum">     313</span> <span class="tlaGNC">          36 :         } else if err = mgr.ctrl.Close(); err != nil {</span></span>
+<span id="L313"><span class="lineNum">     313</span> <span class="tlaGNC">          35 :         } else if err = mgr.ctrl.Close(); err != nil {</span></span>
 <span id="L314"><span class="lineNum">     314</span> <span class="tlaUNC">           0 :                 return err</span></span>
 <span id="L315"><span class="lineNum">     315</span> <span class="tlaUNC">           0 :         }</span></span>
 <span id="L316"><span class="lineNum">     316</span>              : </span>
-<span id="L317"><span class="lineNum">     317</span> <span class="tlaGNC">          36 :         return removeConnection(mgr.connPool, mgr.connKey, 4)</span></span>
+<span id="L317"><span class="lineNum">     317</span> <span class="tlaGNC">          35 :         return removeConnection(mgr.connPool, mgr.connKey, 4)</span></span>
 <span id="L318"><span class="lineNum">     318</span>              : }</span>
 <span id="L319"><span class="lineNum">     319</span>              : </span>
 <span id="L320"><span class="lineNum">     320</span>              : // Send uplink data `UlData` to the broker. The data is sent in the background after checking the</span>
@@ -442,9 +442,9 @@
 <span id="L380"><span class="lineNum">     380</span>              : }</span>
 <span id="L381"><span class="lineNum">     381</span>              : </span>
 <span id="L382"><span class="lineNum">     382</span>              : func (h *netMgrMqEventHandler) OnStatus(queue gmq.GmqQueue, status gmq.Status) {</span>
-<span id="L383"><span class="lineNum">     383</span> <span class="tlaGNC">         295 :         mgr := h.mgr</span></span>
-<span id="L384"><span class="lineNum">     384</span> <span class="tlaGNC">         295 :         queues := []gmq.GmqQueue{mgr.uldata, mgr.dldata, mgr.dldataResult, mgr.ctrl}</span></span>
-<span id="L385"><span class="lineNum">     385</span> <span class="tlaGNC">         295 :         mgr.status.update(queues, func(status MgrStatus) {</span></span>
+<span id="L383"><span class="lineNum">     383</span> <span class="tlaGNC">         293 :         mgr := h.mgr</span></span>
+<span id="L384"><span class="lineNum">     384</span> <span class="tlaGNC">         293 :         queues := []gmq.GmqQueue{mgr.uldata, mgr.dldata, mgr.dldataResult, mgr.ctrl}</span></span>
+<span id="L385"><span class="lineNum">     385</span> <span class="tlaGNC">         293 :         mgr.status.update(queues, func(status MgrStatus) {</span></span>
 <span id="L386"><span class="lineNum">     386</span> <span class="tlaGNC">          64 :                 if handler := mgr.handler; handler != nil {</span></span>
 <span id="L387"><span class="lineNum">     387</span> <span class="tlaGNC">          64 :                         handler.OnStatusChange(mgr, status)</span></span>
 <span id="L388"><span class="lineNum">     388</span> <span class="tlaGNC">          64 :                 }</span></span>
@@ -468,8 +468,8 @@
 <span id="L406"><span class="lineNum">     406</span> <span class="tlaGNC">           4 :                 return</span></span>
 <span id="L407"><span class="lineNum">     407</span> <span class="tlaGNC">           4 :         }</span></span>
 <span id="L408"><span class="lineNum">     408</span>              : </span>
-<span id="L409"><span class="lineNum">     409</span> <span class="tlaGNC">         105 :         var err error</span></span>
-<span id="L410"><span class="lineNum">     410</span> <span class="tlaGNC">         105 :         switch queue.Name() {</span></span>
+<span id="L409"><span class="lineNum">     409</span> <span class="tlaGNC">         106 :         var err error</span></span>
+<span id="L410"><span class="lineNum">     410</span> <span class="tlaGNC">         106 :         switch queue.Name() {</span></span>
 <span id="L411"><span class="lineNum">     411</span>              :         case h.mgr.dldata.Name():</span>
 <span id="L412"><span class="lineNum">     412</span> <span class="tlaGNC">          24 :                 var data *NetDlData</span></span>
 <span id="L413"><span class="lineNum">     413</span> <span class="tlaGNC">          24 :                 if data, err = decodeNetDlData(message.Payload(), format); err != nil {</span></span>
@@ -567,7 +567,7 @@
 <span id="L505"><span class="lineNum">     505</span>              :                 case *msg.NetworkCtrl_DelDevice:</span>
 <span id="L506"><span class="lineNum">     506</span> <span class="tlaGNC">           5 :                         ctrl.new = &amp;NetCtrlDelDevice{NetworkAddr: op.DelDevice.GetNetworkAddr()}</span></span>
 <span id="L507"><span class="lineNum">     507</span>              :                 case *msg.NetworkCtrl_DelDeviceBulk:</span>
-<span id="L508"><span class="lineNum">     508</span> <span class="tlaGNC">           4 :                         ctrl.new = &amp;NetCtrlDelDeviceBulk{NetworkAddrs: op.DelDeviceBulk.GetNetworkAddrs()}</span></span>
+<span id="L508"><span class="lineNum">     508</span> <span class="tlaGNC">           5 :                         ctrl.new = &amp;NetCtrlDelDeviceBulk{NetworkAddrs: op.DelDeviceBulk.GetNetworkAddrs()}</span></span>
 <span id="L509"><span class="lineNum">     509</span>              :                 case *msg.NetworkCtrl_DelDeviceRange:</span>
 <span id="L510"><span class="lineNum">     510</span> <span class="tlaGNC">           5 :                         ctrl.new = &amp;NetCtrlDelDeviceRange{</span></span>
 <span id="L511"><span class="lineNum">     511</span> <span class="tlaGNC">           5 :                                 StartAddr: op.DelDeviceRange.GetStartAddr(),</span></span>
@@ -576,7 +576,7 @@
 <span id="L514"><span class="lineNum">     514</span>              :                 default:</span>
 <span id="L515"><span class="lineNum">     515</span> <span class="tlaGNC">           2 :                         return nil, errors.New(&quot;no operation&quot;)</span></span>
 <span id="L516"><span class="lineNum">     516</span>              :                 }</span>
-<span id="L517"><span class="lineNum">     517</span> <span class="tlaGNC">          29 :                 return ctrl, nil</span></span>
+<span id="L517"><span class="lineNum">     517</span> <span class="tlaGNC">          30 :                 return ctrl, nil</span></span>
 <span id="L518"><span class="lineNum">     518</span>              :         }</span>
 <span id="L519"><span class="lineNum">     519</span>              : </span>
 <span id="L520"><span class="lineNum">     520</span> <span class="tlaGNC">          48 :         var data netCtrlInner</span></span>

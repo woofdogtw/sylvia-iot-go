@@ -37,7 +37,7 @@
           </tr>
           <tr>
             <td class="headerItem">Test Date:</td>
-            <td class="headerValue">2026-12-18 15:26:13</td>
+            <td class="headerValue">2026-12-24 15:17:37</td>
             <td></td>
             <td class="headerItem">Functions:</td>
             <td class="headerCovTableEntryHi">-</td>
@@ -353,7 +353,7 @@
 <span id="L291"><span class="lineNum">     291</span> <span class="tlaGNC">         101 :         if q.opts.Reliable {</span></span>
 <span id="L292"><span class="lineNum">     292</span> <span class="tlaGNC">          38 :                 return 1</span></span>
 <span id="L293"><span class="lineNum">     293</span> <span class="tlaGNC">          38 :         }</span></span>
-<span id="L294"><span class="lineNum">     294</span> <span class="tlaGNC">          63 :         return 0</span></span>
+<span id="L294"><span class="lineNum">     294</span> <span class="tlaGNC">          62 :         return 0</span></span>
 <span id="L295"><span class="lineNum">     295</span>              : }</span>
 <span id="L296"><span class="lineNum">     296</span>              : </span>
 <span id="L297"><span class="lineNum">     297</span>              : func (q *MqttQueue) onPublish(client *paho.Client, packet *paho.Publish) {</span>
@@ -362,14 +362,14 @@
 <span id="L300"><span class="lineNum">     300</span> <span class="tlaUNC">           0 :                 _ = client.Ack(packet)</span></span>
 <span id="L301"><span class="lineNum">     301</span> <span class="tlaUNC">           0 :                 return</span></span>
 <span id="L302"><span class="lineNum">     302</span> <span class="tlaUNC">           0 :         }</span></span>
-<span id="L303"><span class="lineNum">     303</span> <span class="tlaGNC">          30 :         go handler.OnMessage(q, &amp;mqttMessage{client: client, packet: packet})</span></span>
+<span id="L303"><span class="lineNum">     303</span> <span class="tlaGNC">          29 :         go handler.OnMessage(q, &amp;mqttMessage{client: client, packet: packet})</span></span>
 <span id="L304"><span class="lineNum">     304</span>              : }</span>
 <span id="L305"><span class="lineNum">     305</span>              : </span>
 <span id="L306"><span class="lineNum">     306</span>              : // The event loop to manage and monitor the queue.</span>
 <span id="L307"><span class="lineNum">     307</span>              : func (q *MqttQueue) eventLoop(stop &lt;-chan struct{}) {</span>
 <span id="L308"><span class="lineNum">     308</span> <span class="tlaGNC">          38 :         reconnect := time.Duration(q.opts.ReconnectMS) * time.Millisecond</span></span>
 <span id="L309"><span class="lineNum">     309</span> <span class="tlaGNC">          38 :         for {</span></span>
-<span id="L310"><span class="lineNum">     310</span> <span class="tlaGNC">         119 :                 if !waitStatus(q.conn.status, stop, func(s Status) bool { return s == Connected }) {</span></span>
+<span id="L310"><span class="lineNum">     310</span> <span class="tlaGNC">         120 :                 if !waitStatus(q.conn.status, stop, func(s Status) bool { return s == Connected }) {</span></span>
 <span id="L311"><span class="lineNum">     311</span> <span class="tlaGNC">           2 :                         return</span></span>
 <span id="L312"><span class="lineNum">     312</span> <span class="tlaGNC">           2 :                 }</span></span>
 <span id="L313"><span class="lineNum">     313</span>              : </span>
@@ -434,8 +434,8 @@
 <span id="L372"><span class="lineNum">     372</span>              : }</span>
 <span id="L373"><span class="lineNum">     373</span>              : </span>
 <span id="L374"><span class="lineNum">     374</span>              : func (m *mqttMessage) Payload() []byte {</span>
-<span id="L375"><span class="lineNum">     375</span> <span class="tlaGNC">          29 :         return m.packet.Payload</span></span>
-<span id="L376"><span class="lineNum">     376</span> <span class="tlaGNC">          29 : }</span></span>
+<span id="L375"><span class="lineNum">     375</span> <span class="tlaGNC">          30 :         return m.packet.Payload</span></span>
+<span id="L376"><span class="lineNum">     376</span> <span class="tlaGNC">          30 : }</span></span>
 <span id="L377"><span class="lineNum">     377</span>              : </span>
 <span id="L378"><span class="lineNum">     378</span>              : func (m *mqttMessage) ContentType() string {</span>
 <span id="L379"><span class="lineNum">     379</span> <span class="tlaGNC">           3 :         if m.packet.Properties == nil {</span></span>
@@ -469,7 +469,7 @@
 <span id="L407"><span class="lineNum">     407</span>              : // receives the packet is closed, and the broker will send the message again with the persistent</span>
 <span id="L408"><span class="lineNum">     408</span>              : // session.</span>
 <span id="L409"><span class="lineNum">     409</span>              : func (m *mqttMessage) sendAck() error {</span>
-<span id="L410"><span class="lineNum">     410</span> <span class="tlaGNC">          31 :         if m.acked.Swap(true) || mqttClientDone(m.client) {</span></span>
+<span id="L410"><span class="lineNum">     410</span> <span class="tlaGNC">          30 :         if m.acked.Swap(true) || mqttClientDone(m.client) {</span></span>
 <span id="L411"><span class="lineNum">     411</span> <span class="tlaGNC">           2 :                 return nil</span></span>
 <span id="L412"><span class="lineNum">     412</span> <span class="tlaGNC">           2 :         }</span></span>
 <span id="L413"><span class="lineNum">     413</span> <span class="tlaGNC">          29 :         if err := m.client.Ack(m.packet); err != nil &amp;&amp; !errors.Is(err, paho.ErrPacketNotFound) {</span></span>

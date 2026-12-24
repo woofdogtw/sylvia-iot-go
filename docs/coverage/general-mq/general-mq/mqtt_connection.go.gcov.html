@@ -37,7 +37,7 @@
           </tr>
           <tr>
             <td class="headerItem">Test Date:</td>
-            <td class="headerValue">2026-12-18 15:26:13</td>
+            <td class="headerValue">2026-12-24 15:17:37</td>
             <td></td>
             <td class="headerItem">Functions:</td>
             <td class="headerCovTableEntryHi">-</td>
@@ -482,9 +482,9 @@
 <span id="L420"><span class="lineNum">     420</span> <span class="tlaGNC">           5 :                 dialer := tls.Dialer{Config: c.opts.tlsConfig}</span></span>
 <span id="L421"><span class="lineNum">     421</span> <span class="tlaGNC">           5 :                 netConn, err = dialer.DialContext(ctx, &quot;tcp&quot;, addr)</span></span>
 <span id="L422"><span class="lineNum">     422</span> <span class="tlaGNC">           5 :         } else {</span></span>
-<span id="L423"><span class="lineNum">     423</span> <span class="tlaGNC">          54 :                 dialer := net.Dialer{}</span></span>
-<span id="L424"><span class="lineNum">     424</span> <span class="tlaGNC">          54 :                 netConn, err = dialer.DialContext(ctx, &quot;tcp&quot;, addr)</span></span>
-<span id="L425"><span class="lineNum">     425</span> <span class="tlaGNC">          54 :         }</span></span>
+<span id="L423"><span class="lineNum">     423</span> <span class="tlaGNC">          55 :                 dialer := net.Dialer{}</span></span>
+<span id="L424"><span class="lineNum">     424</span> <span class="tlaGNC">          55 :                 netConn, err = dialer.DialContext(ctx, &quot;tcp&quot;, addr)</span></span>
+<span id="L425"><span class="lineNum">     425</span> <span class="tlaGNC">          55 :         }</span></span>
 <span id="L426"><span class="lineNum">     426</span> <span class="tlaGNC">          60 :         if err != nil {</span></span>
 <span id="L427"><span class="lineNum">     427</span> <span class="tlaGNC">           6 :                 return nil, nil, nil, mqttConnectError(ctx, err)</span></span>
 <span id="L428"><span class="lineNum">     428</span> <span class="tlaGNC">           6 :         }</span></span>
@@ -494,7 +494,7 @@
 <span id="L432"><span class="lineNum">     432</span> <span class="tlaGNC">          54 :                 Conn:              packets.NewThreadSafeConn(netConn),</span></span>
 <span id="L433"><span class="lineNum">     433</span> <span class="tlaGNC">          54 :                 OnPublishReceived: []func(paho.PublishReceived) (bool, error){c.onPublishReceived},</span></span>
 <span id="L434"><span class="lineNum">     434</span> <span class="tlaGNC">          54 :                 OnClientError: func(err error) {</span></span>
-<span id="L435"><span class="lineNum">     435</span> <span class="tlaGNC">          45 :                         if notClosing(c.status.get()) {</span></span>
+<span id="L435"><span class="lineNum">     435</span> <span class="tlaGNC">          46 :                         if notClosing(c.status.get()) {</span></span>
 <span id="L436"><span class="lineNum">     436</span> <span class="tlaUNC">           0 :                                 c.errors.send(err)</span></span>
 <span id="L437"><span class="lineNum">     437</span> <span class="tlaUNC">           0 :                         }</span></span>
 <span id="L438"><span class="lineNum">     438</span>              :                 },</span>
@@ -570,7 +570,7 @@
 <span id="L508"><span class="lineNum">     508</span>              : </span>
 <span id="L509"><span class="lineNum">     509</span>              : // To check if the client has been shut down.</span>
 <span id="L510"><span class="lineNum">     510</span>              : func mqttClientDone(client *paho.Client) bool {</span>
-<span id="L511"><span class="lineNum">     511</span> <span class="tlaGNC">          98 :         select {</span></span>
+<span id="L511"><span class="lineNum">     511</span> <span class="tlaGNC">          97 :         select {</span></span>
 <span id="L512"><span class="lineNum">     512</span>              :         case &lt;-client.Done():</span>
 <span id="L513"><span class="lineNum">     513</span> <span class="tlaGNC">           1 :                 return true</span></span>
 <span id="L514"><span class="lineNum">     514</span>              :         default:</span>
