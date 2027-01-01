@@ -37,7 +37,7 @@
           </tr>
           <tr>
             <td class="headerItem">Test Date:</td>
-            <td class="headerValue">2026-12-24 15:17:39</td>
+            <td class="headerValue">2027-01-01 10:19:14</td>
             <td></td>
             <td class="headerItem">Functions:</td>
             <td class="headerCovTableEntryHi">-</td>
@@ -583,8 +583,8 @@
 <span id="L521"><span class="lineNum">     521</span> <span class="tlaGNC">          48 :         if err := json.Unmarshal(payload, &amp;data); err != nil {</span></span>
 <span id="L522"><span class="lineNum">     522</span> <span class="tlaGNC">           2 :                 return nil, err</span></span>
 <span id="L523"><span class="lineNum">     523</span> <span class="tlaGNC">           2 :         }</span></span>
-<span id="L524"><span class="lineNum">     524</span> <span class="tlaGNC">          46 :         dTime, err := parseTime(data.Time)</span></span>
-<span id="L525"><span class="lineNum">     525</span> <span class="tlaGNC">          46 :         if err != nil {</span></span>
+<span id="L524"><span class="lineNum">     524</span> <span class="tlaGNC">          45 :         dTime, err := parseTime(data.Time)</span></span>
+<span id="L525"><span class="lineNum">     525</span> <span class="tlaGNC">          45 :         if err != nil {</span></span>
 <span id="L526"><span class="lineNum">     526</span> <span class="tlaGNC">           2 :                 return nil, err</span></span>
 <span id="L527"><span class="lineNum">     527</span> <span class="tlaGNC">           2 :         }</span></span>
 <span id="L528"><span class="lineNum">     528</span> <span class="tlaGNC">          44 :         ctrl := &amp;netCtrlMsg{time: dTime}</span></span>
@@ -592,11 +592,11 @@
 <span id="L530"><span class="lineNum">     530</span>              :         case ctrlAddDevice:</span>
 <span id="L531"><span class="lineNum">     531</span> <span class="tlaGNC">           7 :                 ctrl.new = &amp;NetCtrlAddDevice{}</span></span>
 <span id="L532"><span class="lineNum">     532</span>              :         case ctrlAddDeviceBulk:</span>
-<span id="L533"><span class="lineNum">     533</span> <span class="tlaGNC">           7 :                 ctrl.new = &amp;NetCtrlAddDeviceBulk{}</span></span>
+<span id="L533"><span class="lineNum">     533</span> <span class="tlaGNC">           6 :                 ctrl.new = &amp;NetCtrlAddDeviceBulk{}</span></span>
 <span id="L534"><span class="lineNum">     534</span>              :         case ctrlAddDeviceRange:</span>
 <span id="L535"><span class="lineNum">     535</span> <span class="tlaGNC">           7 :                 ctrl.new = &amp;NetCtrlAddDeviceRange{}</span></span>
 <span id="L536"><span class="lineNum">     536</span>              :         case ctrlDelDevice:</span>
-<span id="L537"><span class="lineNum">     537</span> <span class="tlaGNC">           7 :                 ctrl.new = &amp;NetCtrlDelDevice{}</span></span>
+<span id="L537"><span class="lineNum">     537</span> <span class="tlaGNC">           6 :                 ctrl.new = &amp;NetCtrlDelDevice{}</span></span>
 <span id="L538"><span class="lineNum">     538</span>              :         case ctrlDelDeviceBulk:</span>
 <span id="L539"><span class="lineNum">     539</span> <span class="tlaGNC">           7 :                 ctrl.new = &amp;NetCtrlDelDeviceBulk{}</span></span>
 <span id="L540"><span class="lineNum">     540</span>              :         case ctrlDelDeviceRange:</span>
@@ -604,7 +604,7 @@
 <span id="L542"><span class="lineNum">     542</span>              :         default:</span>
 <span id="L543"><span class="lineNum">     543</span> <span class="tlaGNC">           2 :                 return nil, errors.New(&quot;unknown operation &quot; + data.Operation)</span></span>
 <span id="L544"><span class="lineNum">     544</span>              :         }</span>
-<span id="L545"><span class="lineNum">     545</span> <span class="tlaGNC">          42 :         if err := json.Unmarshal(data.New, ctrl.new); err != nil {</span></span>
+<span id="L545"><span class="lineNum">     545</span> <span class="tlaGNC">          41 :         if err := json.Unmarshal(data.New, ctrl.new); err != nil {</span></span>
 <span id="L546"><span class="lineNum">     546</span> <span class="tlaGNC">          12 :                 return nil, err</span></span>
 <span id="L547"><span class="lineNum">     547</span> <span class="tlaGNC">          12 :         }</span></span>
 <span id="L548"><span class="lineNum">     548</span> <span class="tlaGNC">          30 :         return ctrl, nil</span></span>
